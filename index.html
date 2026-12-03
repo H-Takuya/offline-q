@@ -1413,6 +1413,10 @@ function switchJob(j){
 
 /* ---------- メッセージ ---------- */
 const logEl=$('log');
+// はじめてのときだけ出すヒント（このブラウザで1回ずつ）
+let TIP_SEEN={};try{TIP_SEEN=JSON.parse(localStorage.getItem('rune-meadow-tips')||'{}')||{}}catch(_){}
+let tipAt=-1e9;
+function tipOnce(k,t){if(TIP_SEEN[k]||performance.now()-tipAt<20000)return;tipAt=performance.now();TIP_SEEN[k]=1;try{localStorage.setItem('rune-meadow-tips',JSON.stringify(TIP_SEEN))}catch(_){}msg('【ヒント】'+t,'item')}
 function msg(t,cls='sys'){const p=document.createElement('p');p.className=cls;p.textContent=t;logEl.appendChild(p);while(logEl.children.length>80)logEl.firstChild.remove();logEl.scrollTop=logEl.scrollHeight;
   const ct=document.querySelector('#chat .hud-tg');if(ct&&$('chat').classList.contains('min'))ct.classList.add('new')}
 // ダメージの数字：同じ場所に続けて出る数字は1つにまとめて足し、画面に出す数にも上限をつける（多段を連打しても重くならないように）
@@ -2636,7 +2640,7 @@ function renderStatus(){
     const base=P[k],bon=s[k]-base,c=statCost(base);
     return `<div class="stat"><span class="l">${k.toUpperCase()}</span><span class="v">${base}${bon?` <small>+${bon}</small>`:''}</span><span class="c">${c}</span><button class="btn plus" data-act="stat" data-k="${k}" data-n="1" ${P.statPts<c||base>=MAX_STAT?'disabled':''} aria-label="${k}を1上げる">+</button><button class="btn plus10" data-act="stat" data-k="${k}" data-n="10" ${P.statPts<c||base>=MAX_STAT?'disabled':''} aria-label="${k}を10上げる">+10</button></div>`}).join('');
   const sec=v=>v.toFixed(2)+'秒';
-  $('b-status').innerHTML=`<p class="note">数字の横はポイント消費量。残りポイント：<b>${P.statPts}</b></p>
+  $('b-status').innerHTML=`<p class="note" style="display:flex;align-items:center;gap:8px">数字の横はポイント消費量。残りポイント：<b>${P.statPts}</b><button class="btn" style="margin-left:auto" data-act="stat-auto" ${P.statPts<2?'disabled':''}>おすすめで振る</button></p>
   <div class="grid2"><div>${rows}</div><div class="der">
    <div><span>ATK</span><b>${s.atk}</b></div><div><span>MATK</span><b>${s.matk}</b></div>
    <div><span>DEF</span><b>${s.def} + ${s.vdef}</b></div><div><span>HIT</span><b>${s.hit}</b></div>
@@ -2858,9 +2862,10 @@ const STORY=[
       [ROU,'最近は魔物が増えるいっぽうでね…ルーンが弱ってるんじゃないかって噂だよ。'],
       [ROU,'腕試しがてら、町の外の魔物を10体倒してきてくれないか？']]},
     {type:'kill',count:10,goal:'町の外の魔物を倒そう'},
-    {type:'talk',npc:'guide',goal:'案内人 ロウに報告しよう',lines:[
+    {type:'talk',npc:'guide',goal:'案内人 ロウに報告しよう',reward:{zeny:2000,items:[['yellow',5]]},lines:[
       [ROU,'おかえり！ なかなかやるじゃないか。'],
       [ROU,'でも見たかい？ 倒したそばから、また湧いてくる。まるで時間が巻き戻ってるみたいだ。'],
+      [ROU,'これはお礼だ。道具屋トルテで武器を新しくすると、ぐっと楽になるよ。'],
       [ROU,'ルーンのことなら、シスター・エマが詳しい。話を聞いてみるといい。']]},
   ]},
   {t:'祈りの声',steps:[
@@ -2870,7 +2875,7 @@ const STORY=[
       [EMA,'草原の奥では、ルーンの力を吸って巨大になった魔物——ボスたちが暴れています。'],
       [EMA,'どれか一体を鎮めてください。きっと、ルーンの欠片を抱えているはずです。']]},
     {type:'boss',boss:'field',give:'shard1',goal:'草原のボスを1体倒そう'},
-    {type:'talk',npc:'heal',goal:'シスター・エマに欠片を見せよう',lines:[
+    {type:'talk',npc:'heal',goal:'シスター・エマに欠片を見せよう',reward:{zeny:8000,items:[['blue',5]]},lines:[
       [EMA,'それは…ルーンの欠片！ やはり、ルーンは砕けていたのですね。'],
       [EMA,'言い伝えでは、欠片は三つ。ひとつは南の砂の都、ピラミッドの奥深くに眠るといいます。'],
       [EMA,'噴水の西に立っている「待ち人」ネフェルさんを訪ねてください。あの方は砂の都の出だそうです。']]},
@@ -3641,6 +3646,12 @@ function doRebirth(){
   sigilOffer();sigSwapK=null;setTimeout(()=>{if(!P.dead)openSigil()},2800);
   dirty=true;save();
 }
+// おすすめで振る：職業ごとの目安の比率に近づくよう、1ずつ振っていく
+const STAT_PLAN={aco:{str:3,vit:2,agi:1,int:1,dex:1},hunter:{dex:3,agi:2,luk:1,vit:1},mage:{int:3,dex:2,vit:1}};
+function statAuto(){const plan=STAT_PLAN[P.job];let up=0;
+  for(let g=0;g<5000;g++){let best=null,bv=Infinity;for(const k in plan){if(P[k]>=MAX_STAT||statCost(P[k])>P.statPts)continue;const v=P[k]/plan[k];if(v<bv){bv=v;best=k}}
+    if(!best)break;P.statPts-=statCost(P[best]);P[best]++;up++}
+  if(up){dirty=true;msg(`おすすめでステータスを ${up} 上げた（${Object.keys(plan).slice(0,2).map(k=>k.toUpperCase()).join('・')}中心）`,'sys')}else msg('振れるポイントがありません','warn')}
 function statUp(k,n){let up=0;for(let i=0;i<n;i++){const c=statCost(P[k]);if(P.statPts<c||P[k]>=MAX_STAT)break;P.statPts-=c;P[k]++;up++}if(up)dirty=true;return up}
 function skillUp(k,n){const before=P.skills[k];if(skillLocked(k))return 0;
   for(let i=0;i<n&&P.skillPts>0&&P.skills[k]<skillMax(k);i++){P.skillPts--;P.skills[k]++}
@@ -3661,6 +3672,7 @@ document.addEventListener('click',e=>{
   if(holdFired){holdFired=false;return}
   if(act==='stat')statUp(a.dataset.k,+a.dataset.n||1);
   else if(act==='skill')skillUp(a.dataset.k,+a.dataset.n||1);
+  else if(act==='stat-auto')statAuto();
   else if(act==='inv'){const e2=P.inv[+a.dataset.i];if(!e2)return;const it=ITEMS[e2.id];
     if(it.t==='use')useItem(e2.id);
     else if(it.t==='weapon'&&it.cls!==JOBS[P.job].w&&P.eq.weapon!==e2){msg(`${it.n} は${JOBS[P.job].n}では装備できません`,'warn')}
@@ -3826,6 +3838,12 @@ function hud(){
   {const tt=medalTitle(),ht=$('hTitle');ht.hidden=!tt;if(tt){const tx=`《${tt.t}》`;if(ht.textContent!==tx)ht.textContent=tx;ht.style.color=tt.ui}}
   if(time>=medalNext){medalNext=time+.5;medalCheck()}
   medalPump();
+  {const st=STATS.some(k=>P[k]<MAX_STAT&&statCost(P[k])<=P.statPts),sk=P.skillPts>0&&Object.keys(P.skills).some(k=>SK[k]&&!skillLocked(k)&&P.skills[k]<skillMax(k));
+    document.querySelector('[data-open="status"]').classList.toggle('newdot',st);document.querySelector('[data-open="skill"]').classList.toggle('newdot',sk);
+    if(st)tipOnce('stat','ステータスポイントがたまった！ Aキー（ステータス）の「おすすめで振る」で、職業に合わせて自動で振れる');
+    if(P.lv>=10)tipOnce('job','Q・W・Rで職業を切り替えられる。レベルとアイテムは共通、ステータスとスキルは職業ごと');
+    if(!P.dead&&P.hp/s.mhp<.4&&!P.mobbed)tipOnce('sit','HPが減ったら、Zキーで座ると回復が2倍。町の中ならさらに2倍');
+    if(sk)tipOnce('skill','スキルポイントがたまった！ Sキー（スキル）で「＋」を押してスキルを強くしよう')}
   $('medalBtn').classList.toggle('newdot',Object.keys(medalState().nw).length>0);
   if(medalNewView&&$('w-medal').hidden)medalNewView=null;
   $('mmTxt').textContent=`${curMap.name} (${Math.floor(P.x)}, ${Math.floor(P.y)})`;
@@ -4426,12 +4444,26 @@ function drawScreenFx(){
     ctx.fillStyle=g;ctx.fillText('阿修羅覇凰拳',0,0);
     ctx.font=`${Math.round(big*.26)}px "DotGothic16",monospace`;ctx.fillStyle='#ffe9b0';ctx.fillText('A S U R A   S T R I K E',0,big*.62);
     ctx.restore();ctx.globalAlpha=1}
+  drawGuide();
   // 被弾の赤いふちと、HPが少ないときの鼓動
   {const s=S(),low=!P.dead&&P.hp/s.mhp<.3?(.3-P.hp/s.mhp)/.3:0,ht=time-hurtAt,ha=ht<.35?hurtPow*(1-ht/.35):0,
     a=Math.max(ha*.55,low*(.25+.2*Math.sin(time*7)));
     if(a>.01){const r=Math.max(VW,VH),g=ctx.createRadialGradient(VW/2,VH/2,r*.3,VW/2,VH/2,r*.7);g.addColorStop(0,'rgba(200,0,0,0)');g.addColorStop(1,`rgba(200,0,0,${a})`);ctx.fillStyle=g;ctx.fillRect(0,0,VW,VH)}}
   for(const f of fx)if(f.type==='fade'){ctx.fillStyle=`rgba(0,0,0,${Math.max(0,1-f.t/f.life)})`;ctx.fillRect(0,0,VW,VH)}
 }
+// 目標への矢印：物語の目標（話しかける相手・倒すボス・魔物）が画面の外にあるとき、画面のふちに出す
+function guideTarget(){const st=storyStep();if(!st||P.dead)return null;
+  if(st.type==='talk'&&!st.auto){const n=NPCS.find(n=>n.id===st.npc);return n?{x:n.x,y:n.y,t:n.n}:null}
+  if(st.type==='boss'&&st.boss==='field'&&curMap.id==='field'){let b=null,bd=1e9;for(const m of mobs)if(m.def.boss&&m.state!=='dead'){const d=Math.hypot(m.x-P.x,m.y-P.y);if(d<bd){bd=d;b=m}}return b?{x:b.x,y:b.y,t:b.def.n}:null}
+  if(st.type==='kill'&&!st.map&&curMap.id==='field'){let b=null,bd=1e9;for(const m of mobs)if(!m.def.boss&&m.state!=='dead'){const d=Math.hypot(m.x-P.x,m.y-P.y);if(d<bd){bd=d;b=m}}return b?{x:b.x,y:b.y,t:'魔物'}:null}
+  return null}
+function drawGuide(){const g=guideTarget();if(!g)return;const [sx,sy]=toScreen(g.x,g.y),M=56;
+  if(sx>M&&sx<VW-M&&sy>M&&sy<VH-M)return;
+  // 画面のふちはHUDに隠れるので、冒険者のまわりの輪の上に出す
+  const [cx,cy0]=toScreen(P.x,P.y),cy=cy0-24*zoom,a=Math.atan2(sy-cy,sx-cx),R=Math.min(130,Math.min(VW,VH)*.28),ax=cx+Math.cos(a)*R,ay=cy+Math.sin(a)*R*.75,pl=1+Math.sin(time*5)*.12;
+  ctx.save();ctx.translate(ax,ay);ctx.rotate(a);ctx.scale(pl,pl);ctx.fillStyle='rgba(255,215,80,.95)';ctx.strokeStyle='rgba(40,25,0,.85)';ctx.lineWidth=2.5;
+  ctx.beginPath();ctx.moveTo(18,0);ctx.lineTo(-10,-13);ctx.lineTo(-4,0);ctx.lineTo(-10,13);ctx.closePath();ctx.stroke();ctx.fill();ctx.restore();
+  label(g.t,ax+Math.cos(a)*48,ay+Math.sin(a)*30+4,'#ffe27a',12)}
 function drawLvBanner(){
   for(const f of fx){if(f.type!=='lvbig')continue;const p=f.t/f.life,t=f.t;
     ctx.setTransform(DPR,0,0,DPR,0,0);
@@ -4524,10 +4556,8 @@ function start(data){
   sigilFix();
   initMobs();
   [camX,camY]=iso(P.x,P.y);
-  msg('ルーンの草原へようこそ！','sys');
-  msg('クリックで移動・攻撃。1〜9でスキルとアイテム。A/E/Sでウィンドウ。','sys');
-  msg('町の道具屋トルテでポーションや装備が買えます。','sys');
-  msg(`【経験値 ${EXP_RATE}倍】 Zキーで座る / チャットで /! /? /ho /lv /thx のエモーション`,'sys');
+  msg('ルーンの草原へようこそ！ クリックで移動・攻撃、1〜9でスキルとアイテム','sys');
+  if(d)msg(`A/E/Sでウィンドウ、Zで座る、Q/W/Rで職業切り替え、Mで勲章帳。【経験値 ${EXP_RATE}倍】`,'sys');
   cv.style.cursor=CUR.def;
   if(d)msg('前回の続きから再開しました','item');
   // 転生済みなのに第1部の途中で止まっているデータは、第2部の手前（めぐる時）まで進める
@@ -4537,8 +4567,6 @@ function start(data){
   else if(P.story.done&&P.story.ch<STORY.length){P.story.done=false;setTimeout(()=>chapterBanner(P.story.ch),1200)}
   if(d&&d.harvest&&d.harvest.remain>1){hireHarvest(d.harvest.remain,true);msg(`ハーヴェストが合流しました（残り ${fmtTime(harvest.end-time)}）`,'item')}
   if(d)for(const sm of (d.mercs||(d.merc?[d.merc]:[])))if(sm&&sm.remain>1&&MERC_LOOK[sm.job]){hireMerc(sm.job,sm.remain,true);msg(`傭兵 ${MERC_LOOK[sm.job].name} が合流しました（残り ${fmtTime(sm.remain)}）`,'item')}
-  msg('Qでアコライト、Wでハンター、Rでマジシャンに切り替え（左上のボタンでも可）','sys');
-  msg('Mキー（メニューの「勲章」）で勲章帳。冒険の達成で勲章と称号がもらえる','sys');
   buildHotbar();hud();requestAnimationFrame(t=>{last=t;requestAnimationFrame(frame)});
 }
 const hot=window.claude&&window.claude.hot;
