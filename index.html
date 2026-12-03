@@ -1434,7 +1434,9 @@ function noise(dur,vol=.15,freq=900){const a=AC,n=Math.floor(a.sampleRate*dur),b
   const s=a.createBufferSource(),f=a.createBiquadFilter(),g=a.createGain();s.buffer=buf;f.type='bandpass';f.frequency.value=freq;g.gain.value=vol;s.connect(f);f.connect(g);g.connect(a.destination);s.start()}
 const SFX={hit:()=>{noise(.07,.35,1200);tone(150,.09,'square',.06,0,.5)},crit:()=>{noise(.12,.45,1800);tone(440,.14,'square',.07,0,.4)},hurt:()=>{noise(.08,.25,500);tone(100,.14,'sawtooth',.07,0,.6)},
   lv:()=>[523,659,784,1047].forEach((f,i)=>tone(f,.28,'triangle',.11,i*.09)),heal:()=>{tone(523,.3,'sine',.09,0,1.6);tone(784,.3,'sine',.06,.08,1.4)},
-  pick:()=>tone(880,.07,'square',.05,0,1.5),buff:()=>{tone(660,.2,'triangle',.08);tone(990,.25,'triangle',.08,.08)},
+  pick:()=>tone(880,.07,'square',.05,0,1.5),
+  kill:()=>{noise(.09,.3,2600);tone(520,.1,'square',.045,0,1.9)},
+  killbig:()=>{noise(.35,.45,900);noise(.2,.3,3200);tone(110,.4,'sawtooth',.09,0,.4);tone(660,.25,'triangle',.06,.05,1.6)},buff:()=>{tone(660,.2,'triangle',.08);tone(990,.25,'triangle',.08,.08)},
   gx:()=>{noise(.5,.3,700);tone(220,.6,'sawtooth',.06,0,2)},
   // 阿修羅覇凰拳：溜め（上がっていくうなり）と、地響きのような一撃
   charge:()=>{tone(90,.8,'sawtooth',.05,0,4);tone(180,.8,'square',.025,.1,4)},
@@ -1817,6 +1819,9 @@ function moveEnt(e,tx,ty,sp,dt,rule){
 // 囲まれ判定：冒険者を殴れる距離にいる敵の数。2体目から1体ごとにFLEEが10%下がる（最大80%）
 // 詠唱時間：詠唱が中断されないカードがあると +1秒（固定）
 const castTime=(id,lv)=>(SK[id].cast(Math.min(lv,10))*S().castMul+(cardBonus().nocancel?1:0))*(galeOn()?.5:1);
+// 被弾：画面のふちが赤く光る。最大HPの15%以上の痛手なら画面も揺れる
+let hurtAt=-9,hurtPow=0;
+function hurtFlash(dmg){const mh=S().mhp,r=dmg/Math.max(1,mh);hurtPow=Math.max(time-hurtAt<.3?hurtPow:0,clamp(r*3,.25,1));hurtAt=time;if(r>=.15)shake(4+r*10,.25)}
 function castInterrupt(){if(P.casting&&!cardBonus().nocancel){P.casting=null;float(P.x,P.y-.6,'詠唱中断','#d8b8ff',15);msg('ダメージを受けて詠唱が中断された！','warn')}}
 const fleePen=()=>Math.min(.8,Math.max(0,(P.mobbed||0)-1)*.1)*(cardBonus().surround?.5:1);
 // SP消費（カードで最大50%まで軽くなる）
@@ -1855,7 +1860,7 @@ function updateMobs(dt,s){
       const sp=m.def.special;
       if(sp&&d<8){m.spT=(m.spT==null?5:m.spT)-dt;if(m.spT<=0){m.spT=sp.every;const cx=m.x,cy=m.y,r=sp.r,big=m.def.atk[1]*sp.mult;
         fx.push({type:'warn',col:sp.col,x:cx,y:cy,r,t:0,at:1.3,life:1.32,cb:()=>{fx.push(sp.freeze?{type:'spell',el:'cold',x:cx,y:cy,t:.22,at:.22,life:.5,done:true}:{type:'boom',x:cx,y:cy,t:0,life:.7,big:true});sfx('gx');
-          if(!P.dead&&Math.hypot(P.x-cx,P.y-cy)<=r&&los(cx,cy,P.x,P.y)){const s2=S(),dmg=Math.max(1,Math.round((1-refA((P.eq.armor&&P.eq.armor.ref)||0))*(big*(1-Math.min(.5,s2.def/100))-s2.vdef)*(1-Math.min(70,s2.b.aoe)/100)));P.hp-=dmg;float(P.x,P.y,dmg,'#ff4a3a',24,1,true);castInterrupt();
+          if(!P.dead&&Math.hypot(P.x-cx,P.y-cy)<=r&&los(cx,cy,P.x,P.y)){const s2=S(),dmg=Math.max(1,Math.round((1-refA((P.eq.armor&&P.eq.armor.ref)||0))*(big*(1-Math.min(.5,s2.def/100))-s2.vdef)*(1-Math.min(70,s2.b.aoe)/100)));P.hp-=dmg;float(P.x,P.y,dmg,'#ff4a3a',24,1,true);castInterrupt();hurtFlash(dmg);
             if(sp.freeze&&P.hp>0&&!s2.b.nofreeze){P.frozen=time+sp.freeze;P.casting=null;msg('凍りついて動けない！','warn')}if(P.hp<=0)die()}
           for(const mc of mercs)if(!(mc.down>0)&&Math.hypot(mc.x-cx,mc.y-cy)<=r&&los(cx,cy,mc.x,mc.y)){mc.hp-=Math.round(big*.6);if(mc.hp<=0)mercDown(mc)}}});
         m.bubble=null;msg(sp.msg,'warn')}}
@@ -1890,7 +1895,7 @@ function mobAttack(m,s){
   if(rnd()*100>=hit){float(P.x,P.y,'Miss','#bfe3ff',16);return}
   const raw=irand(m.def.atk[0],m.def.atk[1]);
   const dmg=Math.max(1,Math.round((raw*(1-Math.min(.5,s.def/100))-s.vdef)*(1-Math.min(60,s.b.reduce)/100)*(1-acoSelf().guard)*(1-refA((P.eq.armor&&P.eq.armor.ref)||0))*(riftHas('glass')?2:1)));
-  P.hp-=dmg; float(P.x,P.y,dmg,'#ff5a4c',18,1,true); sfx('hurt');castInterrupt();
+  P.hp-=dmg; float(P.x,P.y,dmg,'#ff5a4c',18,1,true); sfx('hurt');castInterrupt();hurtFlash(dmg);
   if(P.hp<=0) die();
 }
 
@@ -1904,6 +1909,7 @@ function playerAttack(m,s,mult,hitBonus,skill){
   dmg=Math.max(1,Math.round(dmg*mult));
   fx.push({type:'ring',x:m.x,y:m.y,t:0,life:.25,col:skill?'#ffb347':'#ffffff',r:skill?30:18});
   hurtMob(m,dmg,crit?'#ffe14a':'#ffffff',crit?24:skill?22:18,crit);sfx(crit?'crit':'hit');
+  if(crit){hitStop(.06);shake(3,.12)}
   // カードの自動発動（通常攻撃のときだけ）：雷・足止め
   if(!skill&&m.state!=='dead'){
     if(cb.autoBolt&&rnd()*100<Math.min(40,cb.autoBolt)){const d=Math.round(Math.max(s.atk,s.matk)*2*(.9+rnd()*.2));fx.push({type:'spell',el:'bolt',x:m.x,y:m.y,t:0,at:.15,life:.5,cb:()=>{if(m.state!=='dead'){tagged('bolt',()=>hurtMob(m,d,'#fff27a',24));sfx('hit')}}})}
@@ -1934,15 +1940,22 @@ function hurtMob(m,dmg,col,size,crit,srcJob){
   if(m.elite==='antimagic'&&(hitTag==='fire'||hitTag==='bolt'||hitTag==='cold'))dmg=Math.max(1,Math.round(dmg/3));
   if(m.elite==='guard')dmg=Math.min(dmg,Math.ceil(m.mhp*.25));
   m.hp-=dmg;m.flash=.12;m.hpShow=8;float(m.x,m.y,dmg,col,size,1,true,crit);aggro(m);
+  // のけぞり：冒険者から見て奥へ一瞬押される（見た目だけ。位置は変えない）
+  {const wx=m.x-P.x,wy=m.y-P.y,sx=wx-wy,sy=(wx+wy)*.5,l=Math.hypot(sx,sy)||1;m.kx=sx/l;m.ky=sy/l;m.hitAt=time;m.hitBig=crit||dmg>=(m.mhp||m.def.hp)*.25}
   if(!srcJob)medalMax('maxHit',dmg);
   // HP吸収：1回で最大HPの5%まで
   if(cb&&cb.drain&&!P.dead){const mh=S().mhp;P.hp=Math.min(mh,P.hp+Math.min(mh*.05,dmg*cb.drain/100))}
   if(m.elite==='summon'&&!m.summoned&&m.hp>0&&m.hp<m.mhp/2){m.summoned=true;eliteSummon(m)}
   if(m.hp<=0) killMob(m);
 }
+let killSfxAt=-9;
 function killMob(m){
   {const cb=cardBonus();if((cb.killHp||cb.killSp)&&!P.dead){const s=S();if(cb.killHp)P.hp=Math.min(s.mhp,P.hp+s.mhp*cb.killHp/100);if(cb.killSp)P.sp=Math.min(s.msp,P.sp+s.msp*cb.killSp/100)}}
   m.state='dead';m.fade=0;m.respawnAt=m.def.boss?Infinity:time+m.def.respawn;
+  // 倒した手応え：破片・閃光・効果音。ボスとエリートはヒットストップと画面揺れも
+  {const col=m.elite?'#ffd23a':m.def.col||'#ffffff';burst(m,m.def.boss?34:m.elite?20:9,col);fx.push({type:'ring',x:m.x,y:m.y,t:0,life:.3,col:'#ffffff',r:22*Math.max(1,m.def.size)});
+    if(m.def.boss){hitStop(.22);shake(10,.5)}else if(m.elite){hitStop(.1);shake(5,.25)}else if(m.hitBig)hitStop(.045);
+    if(time-(killSfxAt||-9)>.07){killSfxAt=time;sfx(m.def.boss||m.elite?'killbig':'kill')}}
   if(P.target&&P.target.ref===m){P.target=null;P.queued=null}
   // 爽快ボーナス：5秒以内に倒し続けるとコンボ。5体ごとに経験値+10%
   if(time-combo.last>COMBO_WIN)combo.n=0;
@@ -2096,7 +2109,15 @@ function updateCast(dt){
 // 阿修羅覇凰拳：気功弾5つと残りのSPをすべて使う一撃。防御無視、SPが多いほど強い
 // 画面の揺れ
 let shakeEnd=0,shakeMag=0,shakeDur=1;
-function shake(mag,dur){shakeMag=mag;shakeDur=dur;shakeEnd=time+dur}
+// 今の揺れより弱い揺れは無視する（多段で小さな揺れが大きな揺れを打ち消さないように）
+function shake(mag,dur){if(shakeEnd>time&&shakeMag*(shakeEnd-time)/shakeDur>=mag)return;shakeMag=mag;shakeDur=dur;shakeEnd=time+dur}
+// ヒットストップ：強い一撃の瞬間だけ時間をほぼ止める。連打で止まり続けないよう、間を0.3秒あける
+let hstop=0,hstopAt=-9;
+function hitStop(sec){if(time-hstopAt<.3)return;hstopAt=time;hstop=Math.max(hstop,sec)}
+// 倒した敵の破片が飛び散る
+function burst(m,n,col){if(fx.length>400)return;const parts=[];for(let i=0;i<n;i++){const a=rnd()*Math.PI*2,sp=40+rnd()*110;
+  parts.push({vx:Math.cos(a)*sp+(m.kx||0)*60,vy:-60-rnd()*170,r:1.6+rnd()*2.4*Math.min(2,m.def.size),c:rnd()<.7?col:'#ffffff'})}
+  fx.push({type:'burst',x:m.x,y:m.y,t:0,life:.75,parts})}
 function asuraStrike(m,lv){
   if((P.spheres||0)<5){msg('気功弾が足りない','warn');return}
   const s=S(),spr=s.msp>0?P.sp/s.msp:0;
@@ -3948,6 +3969,12 @@ function drawMob(m){
   const [x,y]=iso(m.x,m.y);
   if(m.state==='dead'){if(m.fade>.5)return;ctx.globalAlpha=1-m.fade/.5}
   if(m.lunge>0)m.lunge-=1/60;
+  ctx.save();
+  // のけぞり・押しつぶし、倒れたときは奥へ吹き飛びながら潰れて消える
+  {const big=m.def.boss?.35:1;let ox=0,oy=0,sx=1,sy=1;
+    if(m.state==='dead'){const f=Math.min(1,m.fade/.5);ox=(m.kx||0)*f*34*big;oy=(m.ky||0)*f*17*big-Math.sin(f*Math.PI)*16*big;sx=1+f*.35;sy=1-f*.55}
+    else if(m.hitAt!=null){const hk=Math.max(0,1-(time-m.hitAt)/(m.hitBig?.2:.12)),s=(m.hitBig?8:4)*big;if(hk>0){ox=m.kx*s*hk;oy=m.ky*s*hk;sx=1+.14*hk*big;sy=1-.14*hk*big}}
+    if(ox||oy||sx!==1){ctx.translate(x+ox,y+oy);ctx.scale(sx,sy);ctx.translate(-x,-y)}}
   if(m.def.aura&&m.state!=='dead'){const r=26*m.def.size,pl=1+Math.sin(time*3)*.1;
     const g=ctx.createRadialGradient(x,y,2,x,y,r*pl);g.addColorStop(0,`rgba(${m.def.aura},.5)`);g.addColorStop(1,`rgba(${m.def.aura},0)`);
     ctx.fillStyle=g;ctx.beginPath();ctx.ellipse(x,y,r*pl,r*.5*pl,0,0,7);ctx.fill()}
@@ -3975,6 +4002,7 @@ function drawMob(m){
   if(m.elite&&m.state!=='dead')label(`〈${ELITE_N[m.elite]}〉${m.def.n}`,x,y+22,'#ffd23a',12);
   if(m.def.boss&&m.state!=='dead'){label(`${m.def.n} Lv${m.def.lv}`,x,y+22,'#ffe27a',12);
     if(m.def.resist)label(m.def.resist==='aco'?'アコライト耐性':'ハンター耐性',x,y+36,m.def.resist==='aco'?'#a8d4ff':'#b0f0a0',11)}
+  ctx.restore();ctx.globalAlpha=1;
 }
 function drawItem(g){
   const [x,y]=iso(g.x,g.y),b=g.t<.4?Math.sin(g.t/.4*Math.PI)*14:0;
@@ -4190,6 +4218,8 @@ function draw(){
     }
     else if(f.type==='shock'){ctx.strokeStyle=`rgba(${f.rgb},${1-p})`;ctx.lineWidth=5*(1-p)+1;ctx.beginPath();ctx.ellipse(px,py,20+p*130,(20+p*130)*.5,0,0,7);ctx.stroke();
       ctx.beginPath();ctx.ellipse(px,py,10+p*80,(10+p*80)*.5,0,0,7);ctx.stroke()}
+    else if(f.type==='burst'){const [sx,sy]=iso(f.x,f.y);ctx.globalAlpha=Math.max(0,1-p*p);
+      for(const q of f.parts){const h=sy-16+q.vy*f.t+420*f.t*f.t;ctx.fillStyle=q.c;ctx.fillRect(sx+q.vx*f.t-q.r,Math.min(sy+4,h)-q.r,q.r*2,q.r*2)}ctx.globalAlpha=1}
     else if(f.type==='spark'){const [sx,sy]=iso(f.x,f.y);ctx.globalAlpha=Math.max(0,1-p);
       for(const q of f.parts){ctx.fillStyle=q.c;ctx.beginPath();ctx.arc(sx+q.vx*f.t,sy-30+q.vy*f.t+260*f.t*f.t,q.r,0,7);ctx.fill()}ctx.globalAlpha=1}
     else if(f.type==='heal'){ctx.fillStyle=f.col||'#9dffb0';ctx.globalAlpha=1-p;for(let i=0;i<10;i++){const a=i*2.4;ctx.beginPath();ctx.arc(px+Math.cos(a)*14*(1+i%3*.3),py-8-p*50-i*3,2,0,7);ctx.fill()}ctx.globalAlpha=1}
@@ -4327,6 +4357,10 @@ function drawScreenFx(){
     ctx.fillStyle=g;ctx.fillText('阿修羅覇凰拳',0,0);
     ctx.font=`${Math.round(big*.26)}px "DotGothic16",monospace`;ctx.fillStyle='#ffe9b0';ctx.fillText('A S U R A   S T R I K E',0,big*.62);
     ctx.restore();ctx.globalAlpha=1}
+  // 被弾の赤いふちと、HPが少ないときの鼓動
+  {const s=S(),low=!P.dead&&P.hp/s.mhp<.3?(.3-P.hp/s.mhp)/.3:0,ht=time-hurtAt,ha=ht<.35?hurtPow*(1-ht/.35):0,
+    a=Math.max(ha*.55,low*(.25+.2*Math.sin(time*7)));
+    if(a>.01){const r=Math.max(VW,VH),g=ctx.createRadialGradient(VW/2,VH/2,r*.3,VW/2,VH/2,r*.7);g.addColorStop(0,'rgba(200,0,0,0)');g.addColorStop(1,`rgba(200,0,0,${a})`);ctx.fillStyle=g;ctx.fillRect(0,0,VW,VH)}}
   for(const f of fx)if(f.type==='fade'){ctx.fillStyle=`rgba(0,0,0,${Math.max(0,1-f.t/f.life)})`;ctx.fillRect(0,0,VW,VH)}
 }
 function drawLvBanner(){
@@ -4404,7 +4438,8 @@ function update(dt){
   const [tx,ty]=iso(P.x,P.y);camX+=(tx-camX)*Math.min(1,dt*8);camY+=(ty-camY)*Math.min(1,dt*8);
 }
 function frame(ts){
-  const dt=Math.min(.05,(ts-last)/1000||0);last=ts;
+  let dt=Math.min(.05,(ts-last)/1000||0);last=ts;
+  if(hstop>0){hstop-=dt;dt*=.08}
   update(dt);draw();
   hudT-=dt;if(hudT<=0){hudT=.1;hud()}
   saveT+=dt;if(saveT>15){saveT=0;save()}
