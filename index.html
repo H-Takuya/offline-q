@@ -1782,7 +1782,7 @@ function eliteBomb(m){
   fx.push({type:'warn',col:'255,60,40',x:cx,y:cy,r:2,t:0,at:1,life:1.02,cb:()=>{fx.push({type:'boom',x:cx,y:cy,t:0,life:.7,big:true});sfx('gx');
     if(!P.dead&&Math.hypot(P.x-cx,P.y-cy)<=2){const s2=S(),d=Math.max(1,Math.round((big*(1-Math.min(.5,s2.def/100))-s2.vdef)*(1-Math.min(70,s2.b.aoe)/100)*(1-refA((P.eq.armor&&P.eq.armor.ref)||0))*(1-acoSelf().guard)));
       P.hp-=d;float(P.x,P.y,d,'#ff4a3a',24,1,true);castInterrupt();if(P.hp<=0)die()}}})}
-function spawnMob(m){const [x,y]=((m.def.final||m.def.far)&&curMap.bossSpawn?curMap.bossSpawn:curMap.spawn)(m.def);Object.assign(m,{x,y,hp:m.def.hp,state:'idle',wt:rnd()*3,wx:x,wy:y,atkT:1,flash:0,hpShow:0,face:1,moving:false,fade:0,loot:[],lootT:rnd(),lootTarget:null,emote:null,hinted:false,root:0});rollElite(m)}
+function spawnMob(m){const [x,y]=((m.def.final||m.def.far)&&curMap.bossSpawn?curMap.bossSpawn:curMap.spawn)(m.def);Object.assign(m,{x,y,hp:m.def.hp,state:'idle',wt:rnd()*3,wx:x,wy:y,atkT:1,flash:0,hpShow:0,face:1,moving:false,fade:0,loot:[],lootT:rnd(),lootTarget:null,emote:null,hinted:false,root:0,act:null,mvT:null,hitAt:null});rollElite(m)}
 function initMobs(){
   mobs=[];for(const k in MOBS){const def=MOBS[k];for(let i=0;i<def.count;i++){const m={key:k,def,seed:rnd()*10};spawnMob(m);mobs.push(m)}}
   // ボスは最初は1体だけ。残りは1分ごとに1体ずつ湧く
@@ -1829,7 +1829,7 @@ const fleePen=()=>Math.min(.8,Math.max(0,(P.mobbed||0)-1)*.1)*(cardBonus().surro
 const spCost=(id,lv)=>hasSig('last')&&P.hp<=S().mhp*.3?0:Math.max(1,Math.round(SK[id].sp(Math.min(lv,1000))*(1-Math.min(50,cardBonus().spcost)/100)));
 function updateMobs(dt,s){
   if(mobs.some(m=>m.temp&&m.state==='dead'&&m.fade>1))mobs=mobs.filter(m=>!(m.temp&&m.state==='dead'&&m.fade>1));
-  let near=0;
+  let near=0;actN=0;for(const m of mobs)if(m.act)actN++;
   for(const m of mobs){
     m.moving=false; m.flash=Math.max(0,m.flash-dt); m.hpShow=Math.max(0,m.hpShow-dt);
     if(m.emote){m.emote.t-=dt;if(m.emote.t<=0)m.emote=null}
@@ -1864,6 +1864,7 @@ function updateMobs(dt,s){
             if(sp.freeze&&P.hp>0&&!s2.b.nofreeze){P.frozen=time+sp.freeze;P.casting=null;msg('凍りついて動けない！','warn')}if(P.hp<=0)die()}
           for(const mc of mercs)if(!(mc.down>0)&&Math.hypot(mc.x-cx,mc.y-cy)<=r&&los(cx,cy,mc.x,mc.y)){mc.hp-=Math.round(big*.6);if(mc.hp<=0)mercDown(mc)}}});
         m.bubble=null;msg(sp.msg,'warn')}}
+      if(mobMove(m,d,dt,safe)){if(d>(m.def.chaseR||13)){endAct(m);m.state='idle';m.wx=m.x;m.wy=m.y}continue}
       // プレイヤーと傭兵のうち近いほうを狙う
       let tx=P.x,ty=P.y,td=d,onMerc=null;
       for(const mc of mercs)if(!(mc.down>0)){const dm=Math.hypot(mc.x-m.x,mc.y-m.y);if(dm<td){tx=mc.x;ty=mc.y;td=dm;onMerc=mc}}
@@ -1893,11 +1894,67 @@ function mobAttack(m,s){
   if(P.swall&&P.swall.hits>0&&Math.floor(P.x)===P.swall.x&&Math.floor(P.y)===P.swall.y){P.swall.hits--;float(P.x,P.y,'Block','#ffb0d8',16);sfx('pick');return}
   const hit=clamp(80+m.def.hit-s.flee,5,95);
   if(rnd()*100>=hit){float(P.x,P.y,'Miss','#bfe3ff',16);return}
-  const raw=irand(m.def.atk[0],m.def.atk[1]);
-  const dmg=Math.max(1,Math.round((raw*(1-Math.min(.5,s.def/100))-s.vdef)*(1-Math.min(60,s.b.reduce)/100)*(1-acoSelf().guard)*(1-refA((P.eq.armor&&P.eq.armor.ref)||0))*(riftHas('glass')?2:1)));
+  const dmg=mobDmgTo(irand(m.def.atk[0],m.def.atk[1]),s);
   P.hp-=dmg; float(P.x,P.y,dmg,'#ff5a4c',18,1,true); sfx('hurt');castInterrupt();hurtFlash(dmg);
   if(P.hp<=0) die();
 }
+function mobDmgTo(raw,s){return Math.max(1,Math.round((raw*(1-Math.min(.5,s.def/100))-s.vdef)*(1-Math.min(60,s.b.reduce)/100)*(1-acoSelf().guard)*(1-refA((P.eq.armor&&P.eq.armor.ref)||0))*(riftHas('glass')?2:1)))}
+
+/* ---------- 雑魚の技：予兆（地面の円・帯）が出てから発動。範囲から出れば当たらない ----------
+   空振りしたあとは隙ができ、殴ると×1.3。構えている間にクリティカルか大ダメージを当てると技を止められる */
+const MOB_MOVES={
+  charge:{min:2.2,max:6.5,cd:[5,8],wind:.75,mult:1.6},
+  leap:{min:1.6,max:5,cd:[6,9],wind:.6,mult:1.5},
+  bolt:{min:2,max:8,cd:[4,7],wind:1,mult:1.4},
+  slam:{min:0,max:1.8,cd:[5,8],wind:.85,mult:1.8},
+};
+const ACT_MAX=6;let actN=0,actHinted=false;
+function moveOf(m){if(m.def.boss||m.def.final)return null;const k=m.def.kind||m.key,look=m.def.look||{};
+  if(k==='wolf'||k==='gtb')return 'charge';if(k==='prun'||k==='mimic')return 'leap';if(k==='ghost'||look.hat==='witch')return 'bolt';return 'slam'}
+function endAct(m){const a=m.act;if(!a)return;if(a.fx)a.fx.t=a.fx.life;m.act=null}
+function actHit(m,a,x,y,r){
+  if(P.dead||safeXY(P.x,P.y)||Math.hypot(P.x-x,P.y-y)>r)return;
+  if(P.swall&&P.swall.hits>0&&Math.floor(P.x)===P.swall.x&&Math.floor(P.y)===P.swall.y){P.swall.hits--;float(P.x,P.y,'Block','#ffb0d8',16);sfx('pick');return}
+  const s=S(),dmg=mobDmgTo(m.def.atk[1]*MOB_MOVES[a.k].mult,s);
+  P.hp-=dmg;float(P.x,P.y,dmg,'#ff4a3a',22,1,true);sfx('hurt');castInterrupt();hurtFlash(dmg);shake(4,.18);
+  if(P.hp<=0)die()}
+function startAct(m,k){const M=MOB_MOVES[k],sz=Math.max(1,m.def.size),kind=m.def.kind||m.key;
+  const a={k,t:0,ph:'wind',wind:M.wind*(m.elite==='fast'?.75:1),tx:P.x,ty:P.y};
+  if(k==='charge'){const dx=P.x-m.x,dy=P.y-m.y,l=Math.hypot(dx,dy)||1,len=Math.min(l+2,7.5);Object.assign(a,{x0:m.x,y0:m.y,x1:m.x+dx/l*len,y1:m.y+dy/l*len,w:.9*sz});
+    fx.push({type:'warnline',x0:a.x0,y0:a.y0,x1:a.x1,y1:a.y1,w:a.w,t:0,life:a.wind,col:'255,70,40'})}
+  else if(k==='leap'){a.r=1.3*sz;fx.push({type:'warn',col:'255,140,40',x:a.tx,y:a.ty,r:a.r,t:0,at:a.wind+.4,life:a.wind+.42})}
+  else if(k==='bolt'){a.r=1.1;fx.push({type:'warn',col:'190,90,255',x:a.tx,y:a.ty,r:a.r,t:0,at:a.wind,life:a.wind+.02})}
+  else{a.tx=m.x;a.ty=m.y;a.r=1.6*sz;fx.push({type:'warn',col:kind==='kino'?'140,220,70':'255,60,40',x:m.x,y:m.y,r:a.r,t:0,at:a.wind,life:a.wind+.02})}
+  a.fx=fx[fx.length-1];m.act=a;actN++;
+  if(Math.abs(P.x-m.x-(P.y-m.y))>.05)m.face=(P.x-m.x-(P.y-m.y))>0?1:-1;
+  if(!actHinted){actHinted=true;msg('敵が技を構えている！ 地面の赤い範囲から出れば当たらない。空振りした敵は隙だらけ','warn')}}
+function fireAct(m,a){a.t=0;
+  if(a.k==='charge'){a.ph='dash';a.dur=.3;sfx('hurt')}
+  else if(a.k==='leap'){a.ph='jump';a.dur=.4;a.sx=m.x;a.sy=m.y}
+  else if(a.k==='bolt'){a.ph='rec';a.rec=.6;fx.push({type:'spell',el:'bolt',x:a.tx,y:a.ty,t:.1,at:.18,life:.6});later(.1,()=>actHit(m,a,a.tx,a.ty,a.r))}
+  else{a.ph='rec';a.rec=.7;fx.push({type:'boom',x:m.x,y:m.y,t:0,life:.5,big:m.def.size>1.3});sfx('gx');actHit(m,a,m.x,m.y,a.r)}}
+// trueを返したら、このフレームはふつうの追いかけ・攻撃をしない
+function mobMove(m,d,dt,safe){
+  const a=m.act;
+  if(a){
+    if(safe||P.dead||(a.ph==='wind'&&(m.iceT>time||m.root>0))){endAct(m);return false}
+    a.t+=dt;
+    if(a.ph==='wind'){if(a.t>=a.wind)fireAct(m,a);return true}
+    if(a.ph==='dash'){const q=Math.min(1,a.t/a.dur),nx=a.x0+(a.x1-a.x0)*q,ny=a.y0+(a.y1-a.y0)*q;
+      if(mobPass(nx,ny)){m.x=nx;m.y=ny;m.moving=true}else a.t=a.dur;
+      if(!a.hit&&Math.hypot(P.x-m.x,P.y-m.y)<.55+.3*Math.max(1,m.def.size)){a.hit=true;actHit(m,a,m.x,m.y,99)}
+      if(a.t>=a.dur){a.ph='rec';a.t=0;a.rec=.9;emote(m,'…',.9)}return true}
+    if(a.ph==='jump'){const q=Math.min(1,a.t/a.dur);m.x=a.sx+(a.tx-a.sx)*q;m.y=a.sy+(a.ty-a.sy)*q;a.h=Math.sin(q*Math.PI);
+      if(q>=1){a.h=0;a.ph='rec';a.t=0;a.rec=.7;fx.push({type:'boom',x:m.x,y:m.y,t:0,life:.45});sfx('gx');shake(2.5,.12);actHit(m,a,m.x,m.y,a.r)}return true}
+    if(a.ph==='rec'&&a.t>=a.rec)endAct(m);
+    return true}
+  const k=moveOf(m);if(!k||safe||P.dead||m.iceT>time||m.root>0)return false;
+  if(m.mvT==null)m.mvT=1.5+rnd()*3;
+  m.mvT-=dt;if(m.mvT>0)return false;
+  const M=MOB_MOVES[k];
+  if(d<M.min||d>M.max||actN>=ACT_MAX||!los(m.x,m.y,P.x,P.y)||(k==='leap'&&!mobPass(P.x,P.y))){m.mvT=.4;return false}
+  m.mvT=(M.cd[0]+rnd()*(M.cd[1]-M.cd[0]))*(m.elite?.7:1);
+  startAct(m,k);return true}
 
 function playerAttack(m,s,mult,hitBonus,skill){
   const crit=!skill&&rnd()*100<s.crit;
@@ -1938,7 +1995,11 @@ function hurtMob(m,dmg,col,size,crit,srcJob){
   if(m.def.resist===(srcJob||P.job)){dmg=Math.max(1,Math.round(dmg*.1));col='#9aa0aa';crit=false;
     if(!m.hinted&&!srcJob){m.hinted=true;const other=Object.keys(JOBS).filter(j=>j!==P.job).map(j=>`${{aco:'Q',hunter:'W',mage:'R'}[j]}で${JOBS[j].n}`).join('・');msg(`${m.def.n} は${JOBS[P.job].n}耐性！ ダメージが1/10になる。${other}に切り替えよう`,'warn')}}
   if(m.elite==='antimagic'&&(hitTag==='fire'||hitTag==='bolt'||hitTag==='cold'))dmg=Math.max(1,Math.round(dmg/3));
+  // 技を空振りした敵は隙だらけ（×1.3）
+  if(m.act&&m.act.ph==='rec'&&!srcJob){dmg=Math.round(dmg*1.3);if((m.comboT||0)<time){m.comboT=time+.5;float(m.x,m.y-.6,'隙あり！','#ffe08a',16);medalAdd('gap')}}
   if(m.elite==='guard')dmg=Math.min(dmg,Math.ceil(m.mhp*.25));
+  // 構えている最中にクリティカルか大ダメージ（最大HPの25%以上）で技を止める（エリートは止まらない）
+  if(m.act&&m.act.ph==='wind'&&!m.elite&&(crit||dmg>=(m.mhp||m.def.hp)*.25)&&m.hp>dmg){endAct(m);m.mvT=3;emote(m,'★',1);float(m.x,m.y-.6,'くずし！','#9affd0',17);medalAdd('break')}
   m.hp-=dmg;m.flash=.12;m.hpShow=8;float(m.x,m.y,dmg,col,size,1,true,crit);aggro(m);
   // のけぞり：冒険者から見て奥へ一瞬押される（見た目だけ。位置は変えない）
   {const wx=m.x-P.x,wy=m.y-P.y,sx=wx-wy,sy=(wx+wy)*.5,l=Math.hypot(sx,sy)||1;m.kx=sx/l;m.ky=sy/l;m.hitAt=time;m.hitBig=crit||dmg>=(m.mhp||m.def.hp)*.25}
@@ -1951,7 +2012,7 @@ function hurtMob(m,dmg,col,size,crit,srcJob){
 let killSfxAt=-9;
 function killMob(m){
   {const cb=cardBonus();if((cb.killHp||cb.killSp)&&!P.dead){const s=S();if(cb.killHp)P.hp=Math.min(s.mhp,P.hp+s.mhp*cb.killHp/100);if(cb.killSp)P.sp=Math.min(s.msp,P.sp+s.msp*cb.killSp/100)}}
-  m.state='dead';m.fade=0;m.respawnAt=m.def.boss?Infinity:time+m.def.respawn;
+  endAct(m);m.state='dead';m.fade=0;m.respawnAt=m.def.boss?Infinity:time+m.def.respawn;
   // 倒した手応え：破片・閃光・効果音。ボスとエリートはヒットストップと画面揺れも
   {const col=m.elite?'#ffd23a':m.def.col||'#ffffff';burst(m,m.def.boss?34:m.elite?20:9,col);fx.push({type:'ring',x:m.x,y:m.y,t:0,life:.3,col:'#ffffff',r:22*Math.max(1,m.def.size)});
     if(m.def.boss){hitStop(.22);shake(10,.5)}else if(m.elite){hitStop(.1);shake(5,.25)}else if(m.hitBig)hitStop(.045);
@@ -3298,6 +3359,8 @@ const MEDALS=[
   {id:'combo3',cat:'tech',r:2,g:'連',n:'連携の妙手',t:'三位一体',h:'「砕けた！」「感電！」「狙い撃ち！」の3つの連携をすべて決める',need:3,cur:()=>['shatter','shock','aim'].filter(k=>medalC(k)>0).length,rw:{items:[['relic',3]]}},
   {id:'shock100',cat:'tech',r:2,g:'雷',n:'雷鳴の使い手',t:'感電使い',h:'凍った敵に雷を当てて「感電！」を100回出す',need:100,cur:()=>medalC('shock'),rw:{items:[['relic',3]]}},
   {id:'aim100',cat:'tech',r:2,g:'狙',n:'百発百中',t:'狙撃の名手',h:'縛った敵や凍った敵に「狙い撃ち！」を100回決める',need:100,cur:()=>medalC('aim'),rw:{items:[['relic',3]]}},
+  {id:'break',cat:'tech',r:1,g:'崩',n:'出鼻をくじく',t:'くずしの達人',h:'技を構えた敵にクリティカルか大ダメージを当てて「くずし！」を30回決める',need:30,cur:()=>medalC('break'),rw:{items:[['relic',2]]}},
+  {id:'gap',cat:'tech',r:2,g:'隙',n:'見切り',t:'見切りの達人',h:'敵の技をかわし、空振りした敵に「隙あり！」を200回決める',need:200,cur:()=>medalC('gap'),rw:{items:[['relic',3],['bproof',2]]}},
   {id:'asura',cat:'tech',r:2,g:'覇',n:'阿修羅覇凰拳',t:'覇凰',h:'気功弾を5つ溜めて、阿修羅の奥義を放つ',need:1,cur:()=>medalC('asura'),rw:{items:[['relic',2]]}},
 ];
 const MEDAL_BY={};for(const d of MEDALS)MEDAL_BY[d.id]=d;
@@ -3973,7 +4036,8 @@ function drawMob(m){
   // のけぞり・押しつぶし、倒れたときは奥へ吹き飛びながら潰れて消える
   {const big=m.def.boss?.35:1;let ox=0,oy=0,sx=1,sy=1;
     if(m.state==='dead'){const f=Math.min(1,m.fade/.5);ox=(m.kx||0)*f*34*big;oy=(m.ky||0)*f*17*big-Math.sin(f*Math.PI)*16*big;sx=1+f*.35;sy=1-f*.55}
-    else if(m.hitAt!=null){const hk=Math.max(0,1-(time-m.hitAt)/(m.hitBig?.2:.12)),s=(m.hitBig?8:4)*big;if(hk>0){ox=m.kx*s*hk;oy=m.ky*s*hk;sx=1+.14*hk*big;sy=1-.14*hk*big}}
+    else if(m.act){const a=m.act;if(a.ph==='wind'){const q=a.t/a.wind;ox=Math.sin(time*70)*1.6*q;sx=1+.12*q;sy=1-.16*q}else if(a.ph==='jump')oy=-(a.h||0)*48}
+    if(m.state!=='dead'&&!(m.act&&m.act.ph!=='rec')&&m.hitAt!=null){const hk=Math.max(0,1-(time-m.hitAt)/(m.hitBig?.2:.12)),s=(m.hitBig?8:4)*big;if(hk>0){ox=m.kx*s*hk;oy=m.ky*s*hk;sx=1+.14*hk*big;sy=1-.14*hk*big}}
     if(ox||oy||sx!==1){ctx.translate(x+ox,y+oy);ctx.scale(sx,sy);ctx.translate(-x,-y)}}
   if(m.def.aura&&m.state!=='dead'){const r=26*m.def.size,pl=1+Math.sin(time*3)*.1;
     const g=ctx.createRadialGradient(x,y,2,x,y,r*pl);g.addColorStop(0,`rgba(${m.def.aura},.5)`);g.addColorStop(1,`rgba(${m.def.aura},0)`);
@@ -4123,6 +4187,11 @@ function draw(){
   for(const f of fx){if(f.type!=='warn'||f.t>f.at)continue;const [x,y]=iso(f.x,f.y),q=f.t/f.at,rx=f.r*45,ry=f.r*22.6,wc=f.col||'255,40,40';
     ctx.fillStyle=`rgba(${wc},${.15+q*.3})`;ctx.beginPath();ctx.ellipse(x,y,rx,ry,0,0,7);ctx.fill();
     ctx.strokeStyle=`rgba(${wc},.9)`;ctx.lineWidth=2.5;ctx.beginPath();ctx.ellipse(x,y,rx*q,ry*q,0,0,7);ctx.stroke();ctx.beginPath();ctx.ellipse(x,y,rx,ry,0,0,7);ctx.stroke()}
+  // 突進の予兆：地面の帯。手前から奥へ色が満ちたら走ってくる
+  for(const f of fx){if(f.type!=='warnline'||f.t>=f.life)continue;const q=f.t/f.life,dx=f.x1-f.x0,dy=f.y1-f.y0,l=Math.hypot(dx,dy)||1,nx=-dy/l*f.w/2,ny=dx/l*f.w/2;
+    const quad=(k)=>{const ex=f.x0+dx*k,ey=f.y0+dy*k;ctx.beginPath();for(const [x,y] of [[f.x0+nx,f.y0+ny],[ex+nx,ey+ny],[ex-nx,ey-ny],[f.x0-nx,f.y0-ny]]){const [sx,sy]=iso(x,y);ctx.lineTo(sx,sy)}ctx.closePath()};
+    quad(1);ctx.fillStyle=`rgba(${f.col},${.12+q*.15})`;ctx.fill();ctx.strokeStyle=`rgba(${f.col},.85)`;ctx.lineWidth=2;ctx.stroke();
+    quad(q);ctx.fillStyle=`rgba(${f.col},.35)`;ctx.fill()}
   for(const f of fx){if(f.type!=='sigzone')continue;const [x,y]=iso(f.x,f.y),p=f.t/f.life,a=Math.min(1,f.t*4,(1-p)*4),rx=f.r*45,ry=f.r*22.6,fl=1+Math.sin(time*9+f.x)*.05;
     const g=ctx.createRadialGradient(x,y,2,x,y,rx*fl);g.addColorStop(0,`rgba(${f.rgb},${.55*a})`);g.addColorStop(1,`rgba(${f.rgb},0)`);ctx.fillStyle=g;ctx.beginPath();ctx.ellipse(x,y,rx*fl,ry*fl,0,0,7);ctx.fill();
     ctx.strokeStyle=`rgba(${f.rgb},${.8*a})`;ctx.lineWidth=2;ctx.beginPath();ctx.ellipse(x,y,rx,ry,0,0,7);ctx.stroke();
