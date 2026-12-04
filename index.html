@@ -1252,7 +1252,7 @@ function useMap(M){curMap=M;map=M.tiles;shade=M.shade;ground=M.ground;trees=M.ob
 function enterMap(M,x,y){
   curMap.mobs=mobs;curMap.items=groundItems;curMap.traps=traps;
   useMap(M);
-  fwalls=[];P.swall=null;
+  fwalls=[];P.swall=null;deepReset(DEEP_MAPS.has(M.id)?'':null);
   if(M.initMobs){M.initMobs();groundItems=[];traps=[]}else{mobs=M.mobs||mobs;groundItems=M.items||[];traps=M.traps||[]}
   setupSecrets(M);
   P.x=x;P.y=y;P.path=[];P.target=null;P.queued=null;P.casting=null;P.gcast=null;P.sit=false;aiming=null;
@@ -1902,7 +1902,7 @@ function mobAttack(m,s){
   P.hp-=dmg; float(P.x,P.y,dmg,'#ff5a4c',18,1,true); sfx('hurt');castInterrupt();hurtFlash(dmg);
   if(P.hp<=0) die();
 }
-function mobDmgTo(raw,s){return Math.max(1,Math.round((raw*(1-Math.min(.5,s.def/100))-s.vdef)*(1-Math.min(60,s.b.reduce)/100)*(1-acoSelf().guard)*(1-refA((P.eq.armor&&P.eq.armor.ref)||0))*(riftHas('glass')?2:1)))}
+function mobDmgTo(raw,s){return Math.max(1,Math.round((raw*(1-Math.min(.5,s.def/100))-s.vdef)*(1-Math.min(60,s.b.reduce)/100)*(1-acoSelf().guard)*(1-refA((P.eq.armor&&P.eq.armor.ref)||0))*(riftHas('glass')?2:1)*deepAtk()))}
 
 /* ---------- 雑魚の技：予兆（地面の円・帯）が出てから発動。範囲から出れば当たらない ----------
    空振りしたあとは隙ができ、殴ると×1.3。構えている間にクリティカルか大ダメージを当てると技を止められる */
@@ -1996,6 +1996,7 @@ function hurtMob(m,dmg,col,size,crit,srcJob){
   if(curMap.rift&&!srcJob&&RR){const mg=hitTag==='fire'||hitTag==='bolt'||hitTag==='cold';dmg=Math.max(1,Math.round(dmg*(rmod('glass')?2:1)*(rmod('magic')?(mg?2:.5):1)))}
   const cb=srcJob?null:cardBonus();
   if(cb){const mul=1+(cb['r_'+raceOf(m)]||0)/100+(m.def.boss?cb.boss/100+(P.job==='hunter'?.25:0):0);if(mul!==1)dmg=Math.max(1,Math.round(dmg*mul))}
+  if(!srcJob&&pinch())dmg=Math.round(dmg*1.3);
   if(m.def.resist===(srcJob||P.job)){dmg=Math.max(1,Math.round(dmg*.1));col='#9aa0aa';crit=false;
     if(!m.hinted&&!srcJob){m.hinted=true;const other=Object.keys(JOBS).filter(j=>j!==P.job).map(j=>`${{aco:'Q',hunter:'W',mage:'R'}[j]}で${JOBS[j].n}`).join('・');msg(`${m.def.n} は${JOBS[P.job].n}耐性！ ダメージが1/10になる。${other}に切り替えよう`,'warn')}}
   if(m.elite==='antimagic'&&(hitTag==='fire'||hitTag==='bolt'||hitTag==='cold'))dmg=Math.max(1,Math.round(dmg/3));
@@ -2013,6 +2014,17 @@ function hurtMob(m,dmg,col,size,crit,srcJob){
   if(m.elite==='summon'&&!m.summoned&&m.hp>0&&m.hp<m.mhp/2){m.summoned=true;eliteSummon(m)}
   if(m.hp<=0) killMob(m);
 }
+/* ---------- 逆境と深入り：危ないほど得をする ----------
+   逆境：HP30%以下のあいだ、与ダメージ+30%・倒した敵の経験値とドロップ×1.5
+   深入り：ダンジョンで25体倒すごとに1段（最大5）。1段ごとにドロップ・Zeny・経験値+20%、敵の攻撃+12%。倒れるかマップを移ると0に戻る */
+const DEEP_MAPS=new Set(['pyramid','ice','final','forest','volcano','tower','abyss','castle']),DEEP_STEP=25,DEEP_MAX=5;
+let deep={k:0,lv:0};
+let pinchNow=false;const pinch=()=>pinchNow;
+const deepRew=()=>1+deep.lv*.2,deepAtk=()=>1+deep.lv*.12;
+function deepReset(why){if(deep.lv>0&&why)msg(`深入りの報酬が途切れた（${why}）`,'warn');deep={k:0,lv:0}}
+function deepKill(){if(!DEEP_MAPS.has(curMap.id))return;deep.k++;
+  if(deep.lv<DEEP_MAX&&deep.k>=DEEP_STEP*(deep.lv+1)){deep.lv++;sfx('combo');float(P.x,P.y-.8,`深入り Lv${deep.lv}`,'#ff9a5a',22);
+    msg(`深入り Lv${deep.lv}！ ドロップ・Zeny・経験値+${deep.lv*20}% ／ 敵の攻撃+${deep.lv*12}%（倒れると0に戻る）`,'item');medalMax('deep',deep.lv)}}
 let killSfxAt=-9;
 function killMob(m){
   {const cb=cardBonus();if((cb.killHp||cb.killSp)&&!P.dead){const s=S();if(cb.killHp)P.hp=Math.min(s.mhp,P.hp+s.mhp*cb.killHp/100);if(cb.killSp)P.sp=Math.min(s.msp,P.sp+s.msp*cb.killSp/100)}}
@@ -2028,13 +2040,14 @@ function killMob(m){
   const bonus=Math.floor(combo.n/5)*.1;
   if(combo.n>(P.maxCombo||0))P.maxCombo=combo.n;
   if(combo.n%5===0){combo.pop=1;sfx('combo');float(P.x,P.y,`${combo.n} COMBO! EXP+${Math.round(bonus*100)}%`,'#7af0ff',18,.7)}
-  const ek=m.elite?3:1;gainExp(m.def.exp*(1+bonus)*ek,m.def.jexp*(1+bonus)*ek);
+  if(pinch())medalAdd('pinch');
+  const ek=(m.elite?3:1)*deepRew()*(pinch()?1.5:1);deepKill();gainExp(m.def.exp*(1+bonus)*ek,m.def.jexp*(1+bonus)*ek);
   // 物語の途中で終焉の王を倒したときは、その章まで進めてから討伐を数える（転生後に第1部をくり返さないため）
   if(m.def.final)storySkipTo(chOf('終焉の王'));
   storyEvent('kill',m);if(m.def.boss)storyEvent('boss',m);sideKill(m);medalKill(m);
   if(m.elite){if(rnd()<.6)dropItem('relic',1,m);if(m.elite==='bomb')eliteBomb(m);msg(`エリート〈${ELITE_N[m.elite]}〉${m.def.n} を倒した！`,'item')}
-  {const dm=(1+S().b.drop/100)*(m.elite?3:1);for(const [id,r] of m.def.drops) if(rnd()<r*dm) dropItem(id,1,m)}
-  dropItem('zeny',Math.round(irand(m.def.zeny[0],m.def.zeny[1])*(1+S().b.zeny/100)),m);
+  {const dm=(1+S().b.drop/100)*(m.elite?3:1)*deepRew()*(pinch()?1.5:1);for(const [id,r] of m.def.drops) if(rnd()<r*dm) dropItem(id,1,m)}
+  dropItem('zeny',Math.round(irand(m.def.zeny[0],m.def.zeny[1])*(1+S().b.zeny/100)*deepRew()),m);
   if(m.loot){for(const g of m.loot)dropItem(g.id,g.qty,m);m.loot=[]}
   if(m.def.boss){
     const rw=(m.def.mvp.find(([,r])=>rnd()<r)||m.def.mvp[m.def.mvp.length-1])[0];addItem(rw);
@@ -2089,7 +2102,7 @@ function levelUpFx(l1,l2,jobOnly){
 }
 function die(){
   if(hasSig('undying')&&!(P.undyT>time)){P.undyT=time+90;const s=S();P.hp=Math.max(1,Math.floor(s.mhp*.3));P.dead=false;float(P.x,P.y-.6,'不屈！','#ffffff',24);fx.push({type:'shock',t:0,life:.9,rgb:'255,255,255'});sfx('buff');msg('不屈の刻印が光った！ HP30%で踏みとどまった','item');return}
-  P.hp=0;P.dead=true;P.sit=false;P.path=[];P.target=null;P.queued=null;P.casting=null;aiming=null;
+  deepReset('倒れたため');P.hp=0;P.dead=true;P.sit=false;P.path=[];P.target=null;P.queued=null;P.casting=null;aiming=null;
   const loss=Math.floor(needBase(P.lv)*.01);P.exp=Math.max(0,P.exp-loss);
   $('dead').hidden=false;msg('力尽きてしまった…','warn');medalAdd('death');
 }
@@ -3364,6 +3377,8 @@ const MEDALS=[
   {id:'combo3',cat:'tech',r:2,g:'連',n:'連携の妙手',t:'三位一体',h:'「砕けた！」「感電！」「狙い撃ち！」の3つの連携をすべて決める',need:3,cur:()=>['shatter','shock','aim'].filter(k=>medalC(k)>0).length,rw:{items:[['relic',3]]}},
   {id:'shock100',cat:'tech',r:2,g:'雷',n:'雷鳴の使い手',t:'感電使い',h:'凍った敵に雷を当てて「感電！」を100回出す',need:100,cur:()=>medalC('shock'),rw:{items:[['relic',3]]}},
   {id:'aim100',cat:'tech',r:2,g:'狙',n:'百発百中',t:'狙撃の名手',h:'縛った敵や凍った敵に「狙い撃ち！」を100回決める',need:100,cur:()=>medalC('aim'),rw:{items:[['relic',3]]}},
+  {id:'pinch',cat:'tech',r:2,g:'逆',n:'逆境の底力',t:'逆境の勇者',h:'HP30%以下の「逆境」のあいだに魔物を100体倒す',need:100,cur:()=>medalC('pinch'),rw:{items:[['relic',3]]}},
+  {id:'deep',cat:'nm',r:3,g:'淵',n:'深淵を覗く者',t:'深淵の探索者',h:'ダンジョンで倒れずに戦い続け、「深入り」をLv5にする',need:5,cur:()=>medalC('deep'),rw:{items:[['bproof',5],['relic',5]]}},
   {id:'break',cat:'tech',r:1,g:'崩',n:'出鼻をくじく',t:'くずしの達人',h:'技を構えた敵にクリティカルか大ダメージを当てて「くずし！」を30回決める',need:30,cur:()=>medalC('break'),rw:{items:[['relic',2]]}},
   {id:'gap',cat:'tech',r:2,g:'隙',n:'見切り',t:'見切りの達人',h:'敵の技をかわし、空振りした敵に「隙あり！」を200回決める',need:200,cur:()=>medalC('gap'),rw:{items:[['relic',3],['bproof',2]]}},
   {id:'asura',cat:'tech',r:2,g:'覇',n:'阿修羅覇凰拳',t:'覇凰',h:'気功弾を5つ溜めて、阿修羅の奥義を放つ',need:1,cur:()=>medalC('asura'),rw:{items:[['relic',2]]}},
@@ -4358,7 +4373,7 @@ function draw(){
     if(m){const [x,y]=iso(m.x,m.y);if(!m.def.boss)label(`${m.def.n} Lv${m.def.lv}`,x,y+24,m.def.aggro?'#ffb3a8':'#ffffff',12);cur=aiming?'cell':CUR.atk}
     else if(!aiming){const g=pickItem(mouse.x,mouse.y);if(g){const [x,y]=iso(g.x,g.y);label(g.id==='zeny'?`${g.qty} Zeny`:ITEMS[g.id].n,x,y+14,'#c8ffd0',11);cur=CUR.grab}else if(pickNpc(mouse.x,mouse.y))cur=CUR.talk}
     if(cv.style.cursor!==cur)cv.style.cursor=cur}
-  drawScreenFx();drawCombo();drawMvp();drawLvBanner();
+  drawScreenFx();drawRisk();drawCombo();drawMvp();drawLvBanner();
   drawMini();
 }
 const svgCur=(svg,x,y,fb)=>`url("data:image/svg+xml;utf8,${encodeURIComponent(svg)}") ${x} ${y}, ${fb}`;
@@ -4388,6 +4403,11 @@ function drawMvp(){
     ctx.restore();ctx.globalAlpha=1}
 }
 const COMBO_WIN=5,combo={n:0,last:-99,pop:0};
+function drawRisk(){const L=[];
+  if(pinchNow)L.push(['逆境！ 与ダメ+30%・EXP/ドロップ×1.5',`rgba(255,${120+Math.sin(time*8)*60|0},90,1)`]);
+  if(DEEP_MAPS.has(curMap.id)&&(deep.lv>0||deep.k>0)){const nx=deep.lv<DEEP_MAX?`　次まで${DEEP_STEP*(deep.lv+1)-deep.k}体`:'　最大';L.push([deep.lv?`深入り Lv${deep.lv}　報酬+${deep.lv*20}%・敵の攻撃+${deep.lv*12}%${nx}`:`深入り まで${DEEP_STEP-deep.k}体`,deep.lv?'#ffb36b':'#c8d0d8'])}
+  if(!L.length)return;ctx.setTransform(DPR,0,0,DPR,0,0);ctx.textAlign='center';ctx.lineJoin='round';ctx.font='14px "DotGothic16",monospace';ctx.lineWidth=4;ctx.strokeStyle='#0a0e16';
+  L.forEach(([t,c],i)=>{const y=24+i*20;ctx.strokeText(t,VW/2,y);ctx.fillStyle=c;ctx.fillText(t,VW/2,y)})}
 function drawCombo(){
   const left=COMBO_WIN-(time-combo.last);
   if(combo.n<2||left<=0)return;
@@ -4503,7 +4523,7 @@ function drawMini(){
 /* ---------- メインループ ---------- */
 let last=0,saveT=0,hudT=0;
 function update(dt){
-  time+=dt;const s=S();
+  time+=dt;const s=S();pinchNow=!P.dead&&P.hp>0&&P.hp<=s.mhp*.3;
   if(P.hp>s.mhp)P.hp=s.mhp;if(P.sp>s.msp)P.sp=s.msp;
   if(P.spheres>0){P.sphereT=(P.sphereT||600)-dt;if(P.sphereT<=0){P.spheres=0;msg('気功弾が消えました','sys');dirty=true}}
   if(P.amp){P.amp.t-=dt;if(P.amp.t<=0){P.amp=null;msg('魔力増幅の効果が切れました','sys');dirty=true}}
