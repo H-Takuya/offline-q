@@ -1252,7 +1252,7 @@ function useMap(M){curMap=M;map=M.tiles;shade=M.shade;ground=M.ground;trees=M.ob
 function enterMap(M,x,y){
   curMap.mobs=mobs;curMap.items=groundItems;curMap.traps=traps;
   useMap(M);
-  fwalls=[];P.swall=null;deepReset(DEEP_MAPS.has(M.id)?'':null);
+  fwalls=[];P.swall=null;deepReset();
   if(M.initMobs){M.initMobs();groundItems=[];traps=[]}else{mobs=M.mobs||mobs;groundItems=M.items||[];traps=M.traps||[]}
   setupSecrets(M);
   P.x=x;P.y=y;P.path=[];P.target=null;P.queued=null;P.casting=null;P.gcast=null;P.sit=false;aiming=null;
