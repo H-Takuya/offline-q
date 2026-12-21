@@ -1971,6 +1971,9 @@ function playerAttack(m,s,mult,hitBonus,skill){
   fx.push({type:'ring',x:m.x,y:m.y,t:0,life:.25,col:skill?'#ffb347':'#ffffff',r:skill?30:18});
   hurtMob(m,dmg,crit?'#ffe14a':'#ffffff',crit?24:skill?22:18,crit);sfx(crit?'crit':'hit');
   if(crit){hitStop(.06);shake(3,.12)}
+  // 闘気の刻印：通常攻撃が当たると気功弾が増える
+  if(!skill&&hasSig('ki')&&P.job==='aco'&&P.skills.kiko>0&&!skillLocked('kiko')&&(P.spheres||0)<5&&(crit||rnd()<.2)){
+    P.spheres=(P.spheres||0)+1;P.sphereT=600;float(P.x,P.y-.6,`気 ${P.spheres}/5`,'#ffd27a',14)}
   // カードの自動発動（通常攻撃のときだけ）：雷・足止め
   if(!skill&&m.state!=='dead'){
     if(cb.autoBolt&&rnd()*100<Math.min(40,cb.autoBolt)){const d=Math.round(Math.max(s.atk,s.matk)*2*(.9+rnd()*.2));fx.push({type:'spell',el:'bolt',x:m.x,y:m.y,t:0,at:.15,life:.5,cb:()=>{if(m.state!=='dead'){tagged('bolt',()=>hurtMob(m,d,'#fff27a',24));sfx('hit')}}})}
@@ -3576,6 +3579,7 @@ const SIGILS={
   sanct:{n:'聖域の刻印',g:'聖',c:'#c8a830',d:'ヒールを使うと、足元3×3が5秒間の聖域になる（3秒に1回）。中にいると毎秒HPが回復し、敵は毎秒ヒール量の半分のダメージ'},
   last:{n:'背水の刻印',g:'背',c:'#c03a3a',d:'HPが30%以下の間、スキルのSP消費が0になる'},
   magnet:{n:'強欲の刻印',g:'磁',c:'#3a7ac8',d:'まわり7マスに落ちたアイテムとZenyが、自分のところへ飛んでくる'},
+  ki:{n:'闘気の刻印',g:'闘',c:'#e0a030',d:'アコライトで気功を覚えていれば、通常攻撃が当たるたびに20%（会心なら必ず）で気功弾が1つ増える（SP不要・最大5つ）'},
   undying:{n:'不屈の刻印',g:'屈',c:'#7a7a8a',d:'倒れるほどの攻撃を受けても、HP30%で踏みとどまる（90秒に1回）'},
 };
 const SIGIL_SLOTS=3,SIG_REROLL=3,SIG_DRAW=10;
