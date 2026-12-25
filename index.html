@@ -633,6 +633,10 @@ const acoSelf=()=>({atk:P.buff.bless>0&&P.buff.blessSelf?.03*P.buff.blessLv:0,sp
 const kiPct=l=>(2+4*Math.min(l,10)/10)*lvGrow(l);
 // 阿修羅覇凰拳の倍率：Lv1で×12、Lv10で×30、その先も伸びる（ダメージ用Lv）
 const asuraMul=l=>10+2*dmgLv(l);
+// アンクルスネア：縛る時間はLv9で上限の20秒（ボスは半分・最大10秒）。その先は縛る範囲が広がる
+// （Lv20で3×3、Lv40で5×5、Lv80で7×7…Lvが2倍になるごとに1マスずつ、上限なし）
+const ankleSec=(l,boss)=>{const t=Math.min(20,3+2*l);return boss?Math.min(10,t/2):t};
+const ankleR=l=>l<20?0:Math.floor(Math.log2(l/10));
 const SK={
   bless:{job:'aco',n:'ブレッシング',max:10,sp:l=>10+2*l,target:false,g:'祝',c:'#d4a12a',d:l=>`${40+20*Math.min(l,30)}秒間 STR・INT・DEX+${buffLv(l)} / ATK・MATK+${3*buffLv(l)}%（ハンターやマジシャンに持ち替えても続く）`},
   agi:{job:'aco',n:'速度増加',max:10,sp:l=>10+3*l,target:false,g:'速',c:'#3e82d6',d:l=>`${40+20*Math.min(l,30)}秒間 移動+30% / AGI+${2+buffLv(l)} / 攻撃速度+${(100*softPct(buffLv(l))).toFixed(0)}%（持ち替えても続く）`},
@@ -644,7 +648,7 @@ const SK={
   ds:{job:'hunter',n:'ダブルストレイフィング',max:10,sp:l=>12,target:true,g:'双',c:'#c8702e',d:l=>`矢を${hitsOf('ds',l,2)}連射（単体）。合計 ATK ${Math.round((150+25*dmgLv(l))*2)}%`},
   as:{job:'hunter',n:'アローシャワー',max:10,sp:l=>15,target:true,g:'雨',c:'#4f86c9',d:l=>`対象の周囲5×5に矢の雨。ATK ${Math.round(80+8*dmgLv(l))}% と、当たった敵を自分から1.5マス押し離す（ボス以外）。囲まれたときの立て直しに`},
   blitz:{job:'hunter',n:'ブリッツビート',max:5,sp:l=>10+3*l,target:true,g:'鷹',c:'#8a6a3a',d:l=>`鷹が${hitsOf('blitz',l,Math.min(l,5))}回攻撃（1回 ATK${Math.round(35*dmgLv(l)/hitsOf('blitz',l,Math.min(l,5)))}%、必中・防御無視）。対象のまわり3×3マスを巻き込むが、巻き込んだ数でダメージを分け合う。通常攻撃のたびに 10%＋LUK÷3% で自動発動`},
-  ankle:{job:'hunter',n:'アンクルスネア',max:5,sp:l=>12,target:false,g:'罠',c:'#6f7480',d:l=>`足元に罠を置く。踏んだ敵を${3+2*l}秒その場に縛る。縛った敵にはダブルストレイフィングとブリッツが×1.5`},
+  ankle:{job:'hunter',n:'アンクルスネア',max:5,sp:l=>12,target:false,g:'罠',c:'#6f7480',d:l=>{const r=ankleR(l),w=2*r+1;return `足元に罠を置く。踏まれると${r?`まわり${w}×${w}マスの敵をまとめて`:'その敵を'}${ankleSec(l)}秒その場に縛る（ボスは${ankleSec(l,true)}秒）。縛った敵にはダブルストレイフィングとブリッツが×1.5${r?'':'。Lv20から縛る範囲が広がる'}`}},
   fb:{job:'mage',n:'ファイアーボルト',max:10,sp:l=>10+2*l,cast:l=>.02+.01*l,range:9,target:true,el:'fire',g:'炎',c:'#e0582a',d:l=>`炎の矢を${hitsOf('fb',l,Math.min(l,10))}本落とす（単体）。1本 MATK×${(.35*dmgLv(l)/hitsOf('fb',l,Math.min(l,10))).toFixed(2)}。凍った敵には×2（氷が砕ける）`},
   amp:{job:'mage',n:'魔力増幅',max:10,sp:l=>10+2*l,target:false,g:'増',c:'#b04ad0',d:l=>`魔力を高め、次に使う魔法1回の威力が ×${ampMul(l).toFixed(2)}（30秒以内。詠唱なし。Lv1000で×2.0、その先も伸びる）`},
   tstorm:{job:'mage',n:'サンダーストーム',max:10,sp:l=>25+4*l,cast:l=>.04+.01*l,range:9,target:true,el:'bolt',g:'雷',c:'#8a7ad8',d:l=>`対象の周囲5×5に雷を${hitsOf('tstorm',l,Math.min(l,10))}回。範囲内の敵すべてに1回 MATK×${(.3*dmgLv(l)/hitsOf('tstorm',l,Math.min(l,10))).toFixed(2)}。凍った敵には×1.5`},
@@ -2494,7 +2498,9 @@ function doSkill(id,m){
 function updateTraps(dt){
   for(const tr of traps){tr.t+=dt;if(tr.t>120){tr.dead=true;continue}
     for(const m of mobs){if(m.state==='dead'||Math.floor(m.x)!==tr.x||Math.floor(m.y)!==tr.y)continue;
-      if(tr.k==='ankle'){m.root=3+2*tr.lv;emote(m,'…',1.5);sfx('hit')}
+      if(tr.k==='ankle'){const r=ankleR(tr.lv);
+        for(const o of mobs)if(o.state!=='dead'&&Math.abs(Math.floor(o.x)-tr.x)<=r&&Math.abs(Math.floor(o.y)-tr.y)<=r){o.root=Math.max(o.root||0,ankleSec(tr.lv,o.def.boss));emote(o,'…',1.5)}
+        if(r)fx.push({type:'sigzone',x:tr.x+.5,y:tr.y+.5,r:r+.5,t:0,life:.7,rgb:'190,200,215'});sfx('hit')}
       else{const s=S();fx.push({type:'boom',x:tr.x+.5,y:tr.y+.5,t:0,life:.5});sfx('gx');
         hurtMob(m,Math.round(s.dex*(3+dmgLv(tr.lv))*(1+s.int/35)+dmgLv(tr.lv)*20),'#ffb36b',22)}
       tr.dead=true;break}}
