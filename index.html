@@ -145,6 +145,7 @@ kbd{font-family:var(--f-display);font-size:10px;color:var(--muted);margin-left:2
 .eqrow{border:1px solid var(--line);border-radius:6px;padding:6px 8px;margin-bottom:6px;background:var(--win)}.eqrow.on{border-color:var(--head);box-shadow:inset 3px 0 0 var(--head)}
 .eqrow.empty{display:flex;align-items:center;gap:8px}.eqh{font:11px var(--f-display);color:var(--muted);margin-bottom:2px}
 .eqmain{display:flex;align-items:center;gap:8px}.eqmain .tx{flex:1;min-width:0}
+.sethd{display:flex;align-items:center;gap:6px;flex-wrap:wrap}.sethd .btns{margin-left:auto}.setname{width:112px;min-width:0;font:13px var(--f-ui);padding:3px 6px;border:1px solid var(--line);border-radius:4px;background:#fff;color:var(--ink)}.setrow .ds{margin-top:4px;font-size:11px;line-height:1.5;color:var(--muted)}
 .pickbox{border:2px solid #ff8a2a;border-radius:6px;padding:6px;margin:4px 0 8px;background:#fff7ec}.pickh{display:flex;justify-content:space-between;align-items:center;font:12px var(--f-display);margin-bottom:6px;gap:6px}
 .pickgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:6px}
 .pickcard{position:relative;display:grid;grid-template-columns:40px 1fr;grid-template-rows:auto auto;column-gap:6px;text-align:left;border:1px solid #b89a5a;border-radius:5px;background:linear-gradient(#fbf3de,#efe0bc);padding:4px;cursor:pointer;color:#3a2a10}
@@ -1285,7 +1286,7 @@ function newPlayer(){
   const p={x:SPAWN[0],y:SPAWN[1],face:1,path:[],target:null,queued:null,casting:null,
     lv:1,exp:0,jlv:1,jexp:0,statPts:0,skillPts:0,str:7,agi:6,vit:4,int:4,dex:5,luk:3,
     hp:1,sp:1,zeny:120,inv:[],eq:{weapon:null,armor:null},skills:{...JOBS.aco.skills},job:'aco',jobData:{},
-    buff:{agi:0,agiLv:0,magni:0,bless:0,blessLv:0,angelus:0,angelusLv:0,conc:0,concLv:0},atkT:0,swingT:0,walk:0,dead:false,bubble:null,sit:false,emote:null,reb:0,rebLv:0,rebJ:0,sigils:[],sigOffer:null,rift:null,finalClear:false,maxCombo:0,story:null,side:null,nm:{k:0,best:0},cardsSeen:{},name:'冒険者',hotOrder:{},jlv50:true,tiers:{aco:1,hunter:1,mage:1},medals:{got:{},c:{},b:{},nw:{},title:null,init:0}};
+    buff:{agi:0,agiLv:0,magni:0,bless:0,blessLv:0,angelus:0,angelusLv:0,conc:0,concLv:0},atkT:0,swingT:0,walk:0,dead:false,bubble:null,sit:false,emote:null,reb:0,rebLv:0,rebJ:0,sigils:[],sigOffer:null,rift:null,finalClear:false,maxCombo:0,story:null,side:null,nm:{k:0,best:0},cardsSeen:{},name:'冒険者',hotOrder:{},sets:{},jlv50:true,tiers:{aco:1,hunter:1,mage:1},medals:{got:{},c:{},b:{},nw:{},title:null,init:0}};
   return p;
 }
 function addItem(id,q=1){
@@ -1331,9 +1332,9 @@ const healAmt=l=>{const s=P?S():{int:5,mhp:0,b:{heal:0}},d=dmgLv(l);return Math.
 /* ---------- 保存 ---------- */
 const SAVE_KEY='rune-meadow-save-v1';
 function serialize(){
-  const keys=['x','y','lv','exp','jlv','jexp','statPts','skillPts','str','agi','vit','int','dex','luk','hp','sp','zeny','skills','reb','rebLv','rebJ','finalClear','maxCombo','story','side','tiers','nm','cardsSeen','name','hotOrder','jlv50','medals','sigils','sigOffer','rift'];
+  const keys=['x','y','lv','exp','jlv','jexp','statPts','skillPts','str','agi','vit','int','dex','luk','hp','sp','zeny','skills','reb','rebLv','rebJ','finalClear','maxCombo','story','side','tiers','nm','cardsSeen','name','hotOrder','sets','jlv50','medals','sigils','sigOffer','rift'];
   const o={}; for(const k of keys) o[k]=P[k];
-  o.inv=P.inv.map(e=>({id:e.id,qty:e.qty,cards:e.cards.slice(),...(e.ref?{ref:e.ref}:{})}));
+  o.inv=P.inv.map(e=>({id:e.id,qty:e.qty,cards:e.cards.slice(),...(e.ref?{ref:e.ref}:{}),...(e.u?{u:e.u}:{})}));
   o.eqW=P.inv.indexOf(P.eq.weapon); o.eqA=P.inv.indexOf(P.eq.armor);
   if(curMap.id!=='field'){o.x=SPAWN[0];o.y=SPAWN[1]}
   o.mercs=mercs.map(m=>({job:m.job,remain:Math.max(0,m.end-time)}));
@@ -1371,7 +1372,7 @@ function deserialize(o){
   P.jlv50=true;
   // 旧職のスキル（強打・ファイアボルト）に振ったポイントは返却
   P.skillPts+=Math.max(0,(old.bash||0)+(old.bolt||0)-2);
-  P.inv=(o.inv||[]).filter(e=>ITEMS[e.id]).map(e=>({id:e.id,qty:e.qty,cards:e.cards||[],...(e.ref?{ref:e.ref}:{})}));
+  P.inv=(o.inv||[]).filter(e=>ITEMS[e.id]).map(e=>({id:e.id,qty:e.qty,cards:e.cards||[],...(e.ref?{ref:e.ref}:{}),...(e.u?{u:e.u}:{})}));
   P.eq.weapon=P.inv[o.eqW]||null; P.eq.armor=P.inv[o.eqA]||null;
   for(const j in o.jobData||{}) if(JOBS[j]){const d=o.jobData[j];P.jobData[j]={...d,skills:{...JOBS[j].skills,...d.skills},weapon:P.inv[d.weapon]||null}}
   // マジシャンのスキル整理（コールド／ライトニングボルト・フロストダイバー廃止）：振っていたポイントを返す
@@ -1380,7 +1381,10 @@ function deserialize(o){
   if(!pass(Math.floor(P.x),Math.floor(P.y))){P.x=SPAWN[0];P.y=SPAWN[1]}
 }
 function save(){try{localStorage.setItem(SAVE_KEY,JSON.stringify(serialize()))}catch(e){}}
-function loadLocal(){try{const s=localStorage.getItem(SAVE_KEY);return s?JSON.parse(s):null}catch(e){return null}}
+// 読み込めなかったデータは、自動保存で上書きされる前に別の名前で残しておく
+let loadBroken=false;
+function keepBroken(){loadBroken=true;try{const s=localStorage.getItem(SAVE_KEY);if(s)localStorage.setItem(`${SAVE_KEY}-broken-${Date.now()}`,s)}catch(_){}}
+function loadLocal(){try{const s=localStorage.getItem(SAVE_KEY);return s?JSON.parse(s):null}catch(e){keepBroken();return null}}
 function freshStart(){
   P=newPlayer();
   P.eq.weapon=addItem('knife'); P.eq.armor=addItem('cloth'); addItem('red',6);
@@ -2608,6 +2612,7 @@ addEventListener('keydown',e=>{
   if(e.target&&e.target.tagName==='INPUT')return;
   if(e.key==='Enter'){if(ui.chat){ui.chat=false;applyUI()}chatIn.focus();e.preventDefault();return}
   if(e.key==='Insert'||e.key.toLowerCase()==='z'){toggleSit();return}
+  if(e.shiftKey&&/^Digit[1-3]$/.test(e.code)){if(!e.repeat)setUse(+e.code.slice(5)-1);return}
   if(/^[1-9]$/.test(e.key)){useSlot(+e.key-1);return}
   const k=e.key.toLowerCase();
   if(k==='q'){switchJob('aco');return}
@@ -2727,6 +2732,62 @@ function equipRow(e,head){const it=ITEMS[e.id],eq=P.eq.weapon===e||P.eq.armor===
   const cardFx=e.cards.length?`<div class="ds">カード：${e.cards.map(c=>ITEMS[c].d).join(' ／ ')}</div>`:'';
   return `<div class="eqrow${eq?' on':''}">${head?`<div class="eqh">${head}</div>`:''}<div class="eqmain">${itemIcon(e.id)}<div class="tx"><div class="nm">${e.ref?`<b class="refn">+${e.ref}</b> `:''}${esc(it.n)}${eq?'<span class="tag">E</span>':''}</div><div class="ds">${it.d}${e.ref?(it.t==='weapon'?` / 精錬 ATK・MATK+${Math.round(refW(e.ref)*100)}%`:` / 精錬 被ダメージ-${(refA(e.ref)*100).toFixed(1)}%`):''}${ok?'':'（今の職業では装備できない）'}</div>${cardFx}</div>
     <button class="btn" data-act="inv" data-i="${i}" ${!eq&&!ok?'disabled':''}>${eq?'外す':'装備'}</button></div>${cardSlots(e)}</div>`}
+/* ---------- 構成プリセット：武器・防具・カード・ホットバーを職業ごとに3組まで覚えて、まとめて切り替える ----------
+   同じ装備を複数持てるので、覚えた装備には通し番号 u を付けて見分ける */
+const SET_N=3;
+let setArm=null;
+function setList(){const all=P.sets&&typeof P.sets==='object'?P.sets:(P.sets={});if(!Array.isArray(all[P.job]))all[P.job]=[];return all[P.job]}
+const setName=i=>(setList()[i]||{}).n||`構成${i+1}`;
+function setUid(e){if(!e.u){let m=0;for(const x of P.inv)m=Math.max(m,x.u||0);
+    for(const l of Object.values(P.sets||{}))for(const c of l||[])if(c)for(const g of [c.w,c.a])if(g)m=Math.max(m,g.u||0);
+    e.u=m+1}
+  return e.u}
+// 覚えた装備を探す。手放していたら、同じ種類でいちばん精錬の高いものを使う
+function setFind(g){if(!g)return null;return P.inv.find(e=>e.u===g.u&&e.id===g.id)||P.inv.filter(e=>e.id===g.id).sort((a,b)=>(b.ref||0)-(a.ref||0))[0]||null}
+const setGear=e=>e?{id:e.id,u:setUid(e),cards:e.cards.slice()}:null;
+const sameCards=(a,b)=>a.length===b.length&&a.slice().sort().join()===b.slice().sort().join();
+function setActive(c){const ok=(g,e)=>g?!!e&&setFind(g)===e&&sameCards(g.cards,e.cards):!e;
+  return ok(c.w,P.eq.weapon)&&ok(c.a,P.eq.armor)&&c.hot.join()===hotList().join()}
+function setSave(i){const l=setList(),old=l[i];
+  if(old&&!(setArm&&setArm.i===i&&setArm.job===P.job&&setArm.t>time)){setArm={i,job:P.job,t:time+4};setTimeout(()=>{dirty=true},4100);return}
+  setArm=null;l[i]={n:old?old.n:'',w:setGear(P.eq.weapon),a:setGear(P.eq.armor),hot:hotList().slice()};
+  msg(`今の装備・カード・ホットバーを「${setName(i)}」に覚えた`,'item');sfx('pick');save()}
+function setUse(i){const c=setList()[i];
+  if(!c){msg(`${JOBS[P.job].n}の構成${i+1}はまだ空です。アイテム窓の「装備」タブで覚えられます`,'warn');return}
+  if(P.dead||P.casting){msg('今は構成を切り替えられません','warn');return}
+  const lack=[],moved=[],on=[];
+  for(const [slot,g] of [['weapon',c.w],['armor',c.a]]){
+    if(!g){P.eq[slot]=null;continue}
+    const e=setFind(g);if(!e){lack.push(ITEMS[g.id]?ITEMS[g.id].n:'なくなった装備');continue}
+    g.u=setUid(e);P.eq[slot]=e;on.push([e,g])}
+  // いったん全部カバンに戻してから挿す。カバンになければ、ほかの装備に挿してあるものを移す
+  for(const [e] of on)for(const k of e.cards.splice(0))addItem(k);
+  for(const [e,g] of on)for(const k of g.cards.slice(0,ITEMS[e.id].slots||0)){
+    const bag=P.inv.find(x=>x.id===k);
+    if(bag)removeEntry(bag);
+    else{const from=P.inv.find(x=>x.cards.includes(k)&&!on.some(o=>o[0]===x));
+      if(!from){lack.push(ITEMS[k]?ITEMS[k].n:'なくなったカード');continue}
+      from.cards.splice(from.cards.indexOf(k),1);moved.push(`${ITEMS[k].n}（${ITEMS[from.id].n}から）`)}
+    e.cards.push(k)}
+  (P.hotOrder||(P.hotOrder={}))[P.job]=c.hot.slice();hotSel=-1;cardPickRef=null;setArm=null;
+  const s=S();P.hp=Math.min(P.hp,s.mhp);P.sp=Math.min(P.sp,s.msp);
+  buildHotbar();hud();sfx('buff');msg(`「${setName(i)}」に切り替えました`,'sys');
+  if(moved.length)msg(`ほかの装備から移したカード：${moved.join('・')}`,'item');
+  if(lack.length)msg(`足りないもの：${lack.join('・')}`,'warn');
+  dirty=true;save()}
+function setsHTML(){const l=setList();let h='';
+  for(let i=0;i<SET_N;i++){const c=l[i],use=c&&setActive(c),arm=setArm&&setArm.i===i&&setArm.job===P.job&&setArm.t>time;
+    const gear=g=>{if(!g||!ITEMS[g.id])return 'なし';const e=setFind(g);return `${e&&e.ref?`+${e.ref} `:''}${ITEMS[g.id].n}${e?'':'（持っていない）'}`};
+    const cards=c?[c.w,c.a].flatMap(g=>g?g.cards:[]).filter(k=>ITEMS[k]).map(k=>ITEMS[k].n.replace('カード','')):[];
+    h+=`<div class="eqrow setrow${use?' on':''}"><div class="sethd"><b>${i+1}</b>${c?`<input class="setname" data-i="${i}" data-job="${P.job}" maxlength="10" value="${esc(setName(i))}" aria-label="構成${i+1}の名前">`:'<span class="note">空き</span>'}${use?'<span class="tag">使用中</span>':''}
+      <span class="btns">${c?`<button class="btn" data-act="set-use" data-i="${i}" ${use?'disabled':''}>切り替え</button>`:''}<button class="btn${arm?' warn':''}" data-act="set-save" data-i="${i}" ${use?'disabled':''}>${arm?'上書きする？':'今の構成を覚える'}</button></span></div>
+      ${c?`<div class="ds">${gear(c.w)} ／ ${gear(c.a)}<br>カード：${cards.join('・')||'なし'}</div>`:''}</div>`}
+  return `<div class="eqsec">構成プリセット（${JOBS[P.job].n}）</div><p class="note">武器・防具・カード・ホットバーの並びをまとめて切り替える（パソコンは Shift＋1〜3）</p>${h}`}
+// 名前の入力：欄を離れたら保存する。描き直しを少し遅らせるのは、次に押したボタンが消えないように
+document.addEventListener('focusout',e=>{const el=e.target;if(!el.classList||!el.classList.contains('setname'))return;
+  const c=setList()[+el.dataset.i],v=el.value.replace(/[<>&"]/g,'').trim().slice(0,10);
+  if(c&&v&&el.dataset.job===P.job&&v!==setName(+el.dataset.i)){c.n=v;save()}setTimeout(()=>{dirty=true},250)});
+document.addEventListener('keydown',e=>{if(e.target.classList&&e.target.classList.contains('setname')&&!e.isComposing&&(e.key==='Enter'||e.key==='Escape'))e.target.blur()});
 function renderEquip(){
   const W=P.eq.weapon,A=P.eq.armor;
   let pick='';
@@ -2736,13 +2797,15 @@ function renderEquip(){
         :'<p class="note">挿せるカードを持っていません</p>')+`</div>`}
   else cardPickRef=null;
   const others=P.inv.filter(e=>(ITEMS[e.id].t==='weapon'||ITEMS[e.id].t==='armor')&&e!==W&&e!==A);
-  return `<p class="note">スロットの「＋」をタップしてカードを挿す。挿してあるカードはタップで外せる（カードはカバンに戻る）</p>
+  return setsHTML()+`<p class="note">スロットの「＋」をタップしてカードを挿す。挿してあるカードはタップで外せる（カードはカバンに戻る）</p>
     <div class="eqsec">装備中（${JOBS[P.job].n}）</div>`+
     (W?equipRow(W,'武器'):`<div class="eqrow empty"><div class="eqh">武器</div><p class="note">なし</p></div>`)+
     (A?equipRow(A,'防具'):`<div class="eqrow empty"><div class="eqh">防具</div><p class="note">なし</p></div>`)+pick+
     `<div class="eqsec">持っている装備</div>`+(others.length?others.map(e=>equipRow(e)).join(''):'<p class="note">ほかの装備はありません</p>');
 }
 function renderInv(){
+  // 構成の名前を入力している間は書き換えない
+  {const a=document.activeElement;if(a&&a.classList.contains('setname')&&a.dataset.job===P.job)return}
   const nCard=P.inv.reduce((a,e)=>a+(ITEMS[e.id].t==='card'?e.qty:0),0),nEq=P.inv.filter(e=>ITEMS[e.id].t==='weapon'||ITEMS[e.id].t==='armor').length;
   const tab=(k,n)=>`<button class="btn" data-act="invtab" data-k="${k}" aria-pressed="${invTab===k}">${n}</button>`;
   const tabs=`<div class="tabs">${tab('item','アイテム')}${tab('equip',`装備（${nEq}）`)}${tab('card',`カード帳${nCard?`（${nCard}）`:''}`)}</div>`;
@@ -3723,6 +3786,7 @@ document.addEventListener('click',e=>{
     if(talkNpc)openNpc(talkNpc);return}
   else if(act==='invtab'){invTab=a.dataset.k;cardPickRef=null}
   else if(act==='card-pick'){const e2=P.inv[+a.dataset.i];cardPickRef=cardPickRef===e2?null:e2}
+  else if(act==='set-use'||act==='set-save'){const f=document.activeElement;if(f&&f.classList.contains('setname'))f.blur();(act==='set-use'?setUse:setSave)(+a.dataset.i)}
   else if(act==='card-cancel'){cardPickRef=null}
   else if(act==='card-in'){const tgt=cardPickRef,ce=P.inv.find(x=>x.id===a.dataset.c);
     if(tgt&&ce&&tgt.cards.length<(ITEMS[tgt.id].slots||0)){tgt.cards.push(ce.id);removeEntry(ce);msg(`${ITEMS[ce.id].n} を ${ITEMS[tgt.id].n} に挿しました`,'item');sfx('pick')}
@@ -4575,8 +4639,8 @@ addEventListener('pagehide',save);
 
 function start(data){
   resize();
-  const d=data&&data.save?data.save:loadLocal();
-  if(d){try{deserialize(d)}catch(e){freshStart()}}else freshStart();
+  let d=data&&data.save?data.save:loadLocal();
+  if(d){try{deserialize(d)}catch(e){keepBroken();d=null;freshStart()}}else freshStart();
   sigilFix();
   initMobs();
   [camX,camY]=iso(P.x,P.y);
@@ -4584,6 +4648,7 @@ function start(data){
   if(d)msg(`A/E/Sでウィンドウ、Zで座る、Q/W/Rで職業切り替え、Mで勲章帳。【経験値 ${EXP_RATE}倍】`,'sys');
   cv.style.cursor=CUR.def;
   if(d)msg('前回の続きから再開しました','item');
+  if(loadBroken)msg('セーブデータを読み込めなかったため、最初から始めました。元のデータは消さずにこのブラウザに残してあります','warn');
   // 転生済みなのに第1部の途中で止まっているデータは、第2部の手前（めぐる時）まで進める
   if(P.reb>=1)storySkipTo(chOf('めぐる時'));
   if(!P.story)initStory();
