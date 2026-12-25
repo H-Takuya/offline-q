@@ -1286,7 +1286,7 @@ function newPlayer(){
   const p={x:SPAWN[0],y:SPAWN[1],face:1,path:[],target:null,queued:null,casting:null,
     lv:1,exp:0,jlv:1,jexp:0,statPts:0,skillPts:0,str:7,agi:6,vit:4,int:4,dex:5,luk:3,
     hp:1,sp:1,zeny:120,inv:[],eq:{weapon:null,armor:null},skills:{...JOBS.aco.skills},job:'aco',jobData:{},
-    buff:{agi:0,agiLv:0,magni:0,bless:0,blessLv:0,angelus:0,angelusLv:0,conc:0,concLv:0},atkT:0,swingT:0,walk:0,dead:false,bubble:null,sit:false,emote:null,reb:0,rebLv:0,rebJ:0,sigils:[],sigOffer:null,rift:null,finalClear:false,maxCombo:0,story:null,side:null,nm:{k:0,best:0},cardsSeen:{},name:'冒険者',hotOrder:{},sets:{},jlv50:true,tiers:{aco:1,hunter:1,mage:1},medals:{got:{},c:{},b:{},nw:{},title:null,init:0}};
+    buff:{agi:0,agiLv:0,magni:0,bless:0,blessLv:0,angelus:0,angelusLv:0,conc:0,concLv:0},atkT:0,swingT:0,walk:0,dead:false,bubble:null,sit:false,emote:null,reb:0,rebLv:0,rebJ:0,sigils:[],sigOffer:null,rift:null,finalClear:false,maxCombo:0,story:null,side:null,nm:{k:0,best:0},cardsSeen:{},name:'冒険者',hotOrder:{},sets:{},res:{},jlv50:true,tiers:{aco:1,hunter:1,mage:1},medals:{got:{},c:{},b:{},nw:{},title:null,init:0}};
   return p;
 }
 function addItem(id,q=1){
@@ -1332,7 +1332,7 @@ const healAmt=l=>{const s=P?S():{int:5,mhp:0,b:{heal:0}},d=dmgLv(l);return Math.
 /* ---------- 保存 ---------- */
 const SAVE_KEY='rune-meadow-save-v1';
 function serialize(){
-  const keys=['x','y','lv','exp','jlv','jexp','statPts','skillPts','str','agi','vit','int','dex','luk','hp','sp','zeny','skills','reb','rebLv','rebJ','finalClear','maxCombo','story','side','tiers','nm','cardsSeen','name','hotOrder','sets','jlv50','medals','sigils','sigOffer','rift'];
+  const keys=['x','y','lv','exp','jlv','jexp','statPts','skillPts','str','agi','vit','int','dex','luk','hp','sp','zeny','skills','reb','rebLv','rebJ','finalClear','maxCombo','story','side','tiers','nm','cardsSeen','name','hotOrder','sets','res','jlv50','medals','sigils','sigOffer','rift'];
   const o={}; for(const k of keys) o[k]=P[k];
   o.inv=P.inv.map(e=>({id:e.id,qty:e.qty,cards:e.cards.slice(),...(e.ref?{ref:e.ref}:{}),...(e.u?{u:e.u}:{})}));
   o.eqW=P.inv.indexOf(P.eq.weapon); o.eqA=P.inv.indexOf(P.eq.armor);
@@ -1964,6 +1964,48 @@ function mobMove(m,d,dt,safe){
   m.mvT=(M.cd[0]+rnd()*(M.cd[1]-M.cd[0]))*(m.elite?.7:1);
   startAct(m,k);return true}
 
+/* ---------- カード共鳴：決まった2枚を（武器と防具のどちらでも）一緒に挿すと、戦い方が変わる ----------
+   組み合わせはカード帳に「？？？」で並び、はじめてそろえたときに分かる。カードは1枚につき1つの共鳴だけ */
+const RES={
+  fang:{n:'跳ねる牙',c:['c_wolf','c_prun'],col:'#ffe08a',h:'よく跳ねるものと、牙をもつもの',d:'「隙あり！」を決めると、衝撃がまわり2マスの敵にも広がる（ダメージの60%）'},
+  spore:{n:'胞子の伝染',c:['c_kino','c_mist'],col:'#a8e04a',h:'森の胞子は、霧にのって広がる',d:'敵を倒すと胞子が飛び、近くの敵が3秒間毒になる。毒の敵が倒れると、また広がる'},
+  order:{n:'王の一撃',c:['c_wlord','c_knight'],col:'#ff9a5a',h:'群れの王と、王を失った騎士',d:'「くずし！」を決めると、4秒以内の次の一撃のダメージが3倍'},
+  storm:{n:'雷氷の連鎖',c:['c_glacia','c_witch'],col:'#a8e8ff',h:'氷の竜と、月夜に雷を呼ぶ魔女',d:'「感電！」が近くの凍った敵6体まで連鎖する（ダメージの60%）。カードの足止めでも敵が凍る'},
+  blood:{n:'血の契約',c:['c_ghost','c_dragon'],col:'#ff5a6a',h:'亡霊の王が、竜の血をほしがっている',d:'HPが最大の30%までしか回復しなくなる（いつでも「逆境」）。通常攻撃がまわり1.8マスの敵にも当たる（ダメージの60%）'},
+  whirl:{n:'海賊の大渦',c:['c_barbaro','c_leviath'],col:'#5ac8ff',h:'海賊の王と、海の底の番人',d:'12体倒すごとに大渦が起き、5マス内の敵を引き寄せて大ダメージ（ボスは引き寄せられない）'},
+};
+const RES_IDS=Object.keys(RES);
+function hasRes(k){const w=P.eq.weapon,a=P.eq.armor;return RES[k].c.every(c=>(w&&w.cards.includes(c))||(a&&a.cards.includes(c)))}
+const resFound=k=>!!(P.res||{})[k];
+let resOn=null,resKills=0,resWhirlT=0,resPowT=0;
+// そろった・外れたを見張って知らせる。はじめての共鳴は大きく出す
+function resCheck(){const now=RES_IDS.filter(hasRes);
+  for(const k of now)if(!resFound(k)){(P.res||(P.res={}))[k]=1;fx.push({type:'lvbig',t:0,life:3.8,title:'共鳴！',lines:[`〈${RES[k].n}〉`,'カード帳にのりました']});sfx('mvp');msg(`カードが共鳴した！〈${RES[k].n}〉 ${RES[k].d}`,'item');dirty=true;save()}
+    else if(resOn&&!resOn.includes(k))msg(`共鳴〈${RES[k].n}〉`,'item');
+  if(!now.includes('order'))resPowT=0;if(!now.includes('whirl'))resKills=0;
+  resOn=now}
+// 共鳴で広がるダメージ。もとの一撃の倍率をふくむので、ここでは倍率をかけ直さない（職業耐性だけは効く）
+function resHurt(o,d,col){hurtMob(o,Math.max(1,Math.round(d*(o.def.resist===P.job?.1:1))),col,16,false,'res')}
+const resNear=(m,r)=>mobs.filter(o=>o!==m&&o.state!=='dead'&&Math.hypot(o.x-m.x,o.y-m.y)<=r);
+function resSplash(m,d,r,col){const ts=resNear(m,r);if(ts.length)fx.push({type:'ring',x:m.x,y:m.y,t:0,life:.35,col,r:r*34});for(const o of ts)resHurt(o,d,col)}
+function resChain(m,d){for(const o of resNear(m,4.5).filter(o=>o.frozenT>time).slice(0,6)){
+  fx.push({type:'spell',el:'bolt',x:o.x,y:o.y,t:.22,at:.22,life:.5,done:true});resHurt(o,d*.6,'#fff27a')}}
+function resKill(m){if(P.dead)return;
+  m.poisT=0;
+  if(hasRes('spore')){let n=0;for(const o of resNear(m,2.2))if(!(o.poisT>time)){o.poisT=time+3.05;o.poisN=time+.5;n++}
+    if(n)fx.push({type:'sigzone',x:m.x,y:m.y,r:2.2,t:0,life:.8,rgb:'150,220,70'})}
+  if(hasRes('whirl')&&++resKills>=12&&resWhirlT<=time){resKills=0;resWhirlT=time+4;resWhirl(m.x,m.y)}}
+function resWhirl(x,y){const M=curMap,R=5,near=()=>mobs.filter(o=>o.state!=='dead'&&Math.hypot(o.x-x,o.y-y)<=R);
+  fx.push({type:'sigzone',x,y,r:R,t:0,life:.8,rgb:'70,180,255'});float(x,y-.8,'大渦！','#8fdcff',24);sfx('gx');
+  for(let k=1;k<=10;k++)later(k*.05,()=>{if(curMap!==M)return;for(const o of near()){if(o.def.boss)continue;endAct(o);
+    const nx=o.x+(x-o.x)*.22,ny=o.y+(y-o.y)*.22;if(mobPass(nx,ny)){o.x=nx;o.y=ny}else if(mobPass(nx,o.y))o.x=nx;else if(mobPass(o.x,ny))o.y=ny}});
+  later(.6,()=>{if(curMap!==M||P.dead)return;const s=S();fx.push({type:'boom',x,y,t:0,life:.6,big:true});shake(6,.25);
+    for(const o of near())if(Math.hypot(o.x-x,o.y-y)<=2.5||o.def.boss)resHurt(o,(s.atk+s.matk)*4,'#8fdcff')})}
+function resTick(){
+  if(hasRes('blood')&&!P.dead)P.hp=Math.min(P.hp,S().mhp*.3);
+  for(const o of mobs)if(o.poisT>time&&o.state!=='dead'&&o.poisN<=time){o.poisN+=.5;const d=(o.mhp||o.def.hp)*.08,s=o.def.boss?S():null;
+    resHurt(o,s?Math.min(d,(s.atk+s.matk)*.5):d,'#a8e04a')}}
+
 function playerAttack(m,s,mult,hitBonus,skill){
   const crit=!skill&&rnd()*100<s.crit;
   const hit=clamp(80+s.hit+hitBonus-m.def.flee,5,100);
@@ -1975,13 +2017,14 @@ function playerAttack(m,s,mult,hitBonus,skill){
   fx.push({type:'ring',x:m.x,y:m.y,t:0,life:.25,col:skill?'#ffb347':'#ffffff',r:skill?30:18});
   hurtMob(m,dmg,crit?'#ffe14a':'#ffffff',crit?24:skill?22:18,crit);sfx(crit?'crit':'hit');
   if(crit){hitStop(.06);shake(3,.12)}
+  if(!skill&&hasRes('blood'))resSplash(m,dmg*.6*(pinch()?1.3:1),1.8,RES.blood.col);
   // 闘気の刻印：通常攻撃が当たると気功弾が増える
   if(!skill&&hasSig('ki')&&P.job==='aco'&&P.skills.kiko>0&&!skillLocked('kiko')&&(P.spheres||0)<5&&(crit||rnd()<.2)){
     P.spheres=(P.spheres||0)+1;P.sphereT=600;float(P.x,P.y-.6,`気 ${P.spheres}/5`,'#ffd27a',14)}
   // カードの自動発動（通常攻撃のときだけ）：雷・足止め
   if(!skill&&m.state!=='dead'){
     if(cb.autoBolt&&rnd()*100<Math.min(40,cb.autoBolt)){const d=Math.round(Math.max(s.atk,s.matk)*2*(.9+rnd()*.2));fx.push({type:'spell',el:'bolt',x:m.x,y:m.y,t:0,at:.15,life:.5,cb:()=>{if(m.state!=='dead'){tagged('bolt',()=>hurtMob(m,d,'#fff27a',24));sfx('hit')}}})}
-    if(cb.stun&&!m.def.boss&&rnd()*100<Math.min(30,cb.stun)){m.iceT=Math.max(m.iceT||0,time+2);m.root=Math.max(m.root||0,2);emote(m,'★',1.2)}}
+    if(cb.stun&&!m.def.boss&&rnd()*100<Math.min(30,cb.stun)){m.iceT=Math.max(m.iceT||0,time+2);m.root=Math.max(m.root||0,2);if(hasRes('storm'))m.frozenT=Math.max(m.frozenT||0,time+2);emote(m,'★',1.2)}}
 }
 function aggro(m){if(m.state==='dead')return;if(m.state==='idle')emote(m,'!',1.4);m.state='chase'}
 // カードの種族特効・ボス特効（冒険者自身の攻撃だけ。傭兵の攻撃はsrcJobつき）
@@ -1999,6 +2042,8 @@ function comboMul(m){
   return k}
 function hurtMob(m,dmg,col,size,crit,srcJob){
   if(m.state==='dead')return;
+  const shock=!srcJob&&hitTag==='bolt'&&m.frozenT>time&&(m.resT||0)<=time&&hasRes('storm');
+  if(!srcJob&&resPowT>time){resPowT=0;dmg*=3;float(m.x,m.y-.9,'王の一撃！',RES.order.col,22);fx.push({type:'shock',t:0,life:.5,rgb:'255,154,90'});hitStop(.08)}
   if(hitTag&&!srcJob){const k=comboMul(m);if(k>1)dmg=Math.round(dmg*k)}
   if(curMap.rift&&!srcJob&&RR){const mg=hitTag==='fire'||hitTag==='bolt'||hitTag==='cold';dmg=Math.max(1,Math.round(dmg*(rmod('glass')?2:1)*(rmod('magic')?(mg?2:.5):1)))}
   const cb=srcJob?null:cardBonus();
@@ -2008,14 +2053,15 @@ function hurtMob(m,dmg,col,size,crit,srcJob){
     if(!m.hinted&&!srcJob){m.hinted=true;const other=Object.keys(JOBS).filter(j=>j!==P.job).map(j=>`${{aco:'Q',hunter:'W',mage:'R'}[j]}で${JOBS[j].n}`).join('・');msg(`${m.def.n} は${JOBS[P.job].n}耐性！ ダメージが1/10になる。${other}に切り替えよう`,'warn')}}
   if(m.elite==='antimagic'&&(hitTag==='fire'||hitTag==='bolt'||hitTag==='cold'))dmg=Math.max(1,Math.round(dmg/3));
   // 技を空振りした敵は隙だらけ（×1.3）
-  if(m.act&&m.act.ph==='rec'&&!srcJob){dmg=Math.round(dmg*1.3);if((m.comboT||0)<time){m.comboT=time+.5;float(m.x,m.y-.6,'隙あり！','#ffe08a',16);medalAdd('gap')}}
+  if(m.act&&m.act.ph==='rec'&&!srcJob){dmg=Math.round(dmg*1.3);if((m.comboT||0)<time){m.comboT=time+.5;float(m.x,m.y-.6,'隙あり！','#ffe08a',16);medalAdd('gap');if(hasRes('fang'))resSplash(m,dmg*.6,2,RES.fang.col)}}
   if(m.elite==='guard')dmg=Math.min(dmg,Math.ceil(m.mhp*.25));
   // 構えている最中にクリティカルか大ダメージ（最大HPの25%以上）で技を止める（エリートは止まらない）
-  if(m.act&&m.act.ph==='wind'&&!m.elite&&(crit||dmg>=(m.mhp||m.def.hp)*.25)&&m.hp>dmg){endAct(m);m.mvT=3;emote(m,'★',1);float(m.x,m.y-.6,'くずし！','#9affd0',17);medalAdd('break')}
+  if(m.act&&m.act.ph==='wind'&&!m.elite&&(crit||dmg>=(m.mhp||m.def.hp)*.25)&&m.hp>dmg){endAct(m);m.mvT=3;emote(m,'★',1);float(m.x,m.y-.6,'くずし！','#9affd0',17);medalAdd('break');if(!srcJob&&hasRes('order')){resPowT=time+4;float(P.x,P.y-.7,'次の一撃 ×3',RES.order.col,16)}}
   m.hp-=dmg;m.flash=.12;m.hpShow=8;float(m.x,m.y,dmg,col,size,1,true,crit);aggro(m);
   // のけぞり：冒険者から見て奥へ一瞬押される（見た目だけ。位置は変えない）
   {const wx=m.x-P.x,wy=m.y-P.y,sx=wx-wy,sy=(wx+wy)*.5,l=Math.hypot(sx,sy)||1;m.kx=sx/l;m.ky=sy/l;m.hitAt=time;m.hitBig=crit||dmg>=(m.mhp||m.def.hp)*.25}
   if(!srcJob)medalMax('maxHit',dmg);
+  if(shock){m.resT=time+.4;resChain(m,dmg)}
   // HP吸収：1回で最大HPの5%まで
   if(cb&&cb.drain&&!P.dead){const mh=S().mhp;P.hp=Math.min(mh,P.hp+Math.min(mh*.05,dmg*cb.drain/100))}
   if(m.elite==='summon'&&!m.summoned&&m.hp>0&&m.hp<m.mhp/2){m.summoned=true;eliteSummon(m)}
@@ -2063,7 +2109,7 @@ function killMob(m){
     addItem('bproof');msg('ボスの証を手に入れた','item');
     msg(`MVP！ ${m.def.n} を討伐しました`,'sys');msg(`MVP報酬 ${ITEMS[rw].n} を獲得`,'item');
   }
-  sigilKill(m);
+  sigilKill(m);resKill(m);
   if(curMap.onKill)curMap.onKill(m);
   // 呼ばれた仲間は湧き直さない
   if(m.temp)m.respawnAt=Infinity;
@@ -2719,7 +2765,10 @@ function renderCardBook(){
     return `<div class="cd${kn?'':' unk'}${isBossCard(id)?' boss':''}"><img src="${cardArt(id,!kn)}" alt="">${own?`<span class="n">×${own}</span>`:''}
       <div class="nm">${kn?it.n:'？？？'}</div><div class="ds">${kn?it.d:src?`${src.n.split(' ').pop()}が持っているらしい`:'？'}${sl?`<br>挿している：${sl}枚`:''}</div>
       ${own?`<button class="btn" data-act="inv" data-i="${i}">挿す</button>`:''}</div>`}).join('');
-  return `<p class="note">カード帳　集めた種類 <b>${got} / ${CARD_IDS.length}</b>　持っているカードは「挿す」で空きスロットのある装備へ。金の枠はボスのカード</p><div class="cgrid">${cards}</div>`;
+  const res=RES_IDS.map(k=>{const R=RES[k],ok=resFound(k),on=hasRes(k);
+    const cs=ok?R.c.map(c=>ITEMS[c].n.replace('カード','')).join(' ＋ '):'';
+    return `<div class="eqrow${on?' on':''}"><div class="nm">${ok?`〈${R.n}〉`:'〈？？？〉'}${on?'<span class="tag">共鳴中</span>':''}　<span class="ds">${cs}</span></div><div class="ds">${ok?R.d:`ヒント：${R.h}`}</div></div>`}).join('');
+  return `<div class="eqsec">カード共鳴（発見 ${RES_IDS.filter(resFound).length} / ${RES_IDS.length}）</div><p class="note">決まった2枚を一緒に挿すと、戦い方が変わる力が目を覚ます（武器と防具に分けてもよい）</p>${res}`+`<p class="note">カード帳　集めた種類 <b>${got} / ${CARD_IDS.length}</b>　持っているカードは「挿す」で空きスロットのある装備へ。金の枠はボスのカード</p><div class="cgrid">${cards}</div>`;
 }
 // アイテム窓：アイテム／装備／カード帳の3つに分ける
 let cardPickRef=null;
@@ -2800,7 +2849,7 @@ function renderEquip(){
   return setsHTML()+`<p class="note">スロットの「＋」をタップしてカードを挿す。挿してあるカードはタップで外せる（カードはカバンに戻る）</p>
     <div class="eqsec">装備中（${JOBS[P.job].n}）</div>`+
     (W?equipRow(W,'武器'):`<div class="eqrow empty"><div class="eqh">武器</div><p class="note">なし</p></div>`)+
-    (A?equipRow(A,'防具'):`<div class="eqrow empty"><div class="eqh">防具</div><p class="note">なし</p></div>`)+pick+
+    (A?equipRow(A,'防具'):`<div class="eqrow empty"><div class="eqh">防具</div><p class="note">なし</p></div>`)+RES_IDS.filter(hasRes).map(k=>`<div class="eqrow on"><div class="nm">共鳴〈${RES[k].n}〉</div><div class="ds">${RES[k].d}</div></div>`).join('')+pick+
     `<div class="eqsec">持っている装備</div>`+(others.length?others.map(e=>equipRow(e)).join(''):'<p class="note">ほかの装備はありません</p>');
 }
 function renderInv(){
@@ -3889,6 +3938,7 @@ hotbar.addEventListener('dragstart',e=>{const b=e.target.closest('[data-slot]');
 hotbar.addEventListener('dragover',e=>{if(e.target.closest('[data-slot]'))e.preventDefault()});
 hotbar.addEventListener('drop',e=>{const b=e.target.closest('[data-slot]');if(!b)return;e.preventDefault();const a=+e.dataTransfer.getData('text/plain');if(!isNaN(a))swapHot(a,+b.dataset.slot)});
 function hud(){
+  resCheck();
   const s=S();
   $('hJob').textContent=JOBS[P.job].n+(P.reb?` ★${P.reb}`:'');
   for(const b of document.querySelectorAll('.jobsw [data-job]')){b.setAttribute('aria-pressed',String(b.dataset.job===P.job));const nm=JOBS[b.dataset.job].n;if(b.firstChild.nodeValue!==nm)b.firstChild.nodeValue=nm}
@@ -4601,7 +4651,7 @@ function update(dt){
     if(P.emote){P.emote.t-=dt;if(P.emote.t<=0)P.emote=null}P.rh=(P.rh||0)+dt*fast;P.rs=(P.rs||0)+dt*fast;
     if(P.rh>=6){P.rh=0;if(P.hp<s.mhp)P.hp=Math.min(s.mhp,P.hp+Math.max(1,Math.floor((s.mhp/40+s.vit/4)*(1+s.b.hpRegen/100))))}
     if(P.asuraLock>0)P.asuraLock-=dt;
-    sigilTick(dt);riftTick(dt);
+    sigilTick(dt);resTick();riftTick(dt);
     if(P.rs>=8){P.rs=0;if(P.sp<s.msp&&!(P.asuraLock>0))P.sp=Math.min(s.msp,P.sp+Math.floor((1+Math.floor(s.msp/60)+Math.floor(s.int/6))*(1+s.b.spRegen/100)))}
     P.atkT=Math.max(0,P.atkT-dt);P.swingT=Math.max(0,P.swingT-dt);P.moving=false;
     const frozen=P.frozen>time;
